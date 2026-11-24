@@ -1,12 +1,20 @@
 import {useId} from 'react';
+import {useEffect, useRef} from 'react';
+import {postReview} from '@/app/store';
+import {useAppDispatch} from '@/app/store/hooks';
 import {useReviewForm} from '@/hooks/use-review-form/use-review-form';
 import {MIN_REVIEW_TEXT_LENGTH} from '@/hooks/use-review-form/review-form-reducer';
 
 // Форма отзыва (H8) из вёрстки (markup/offer.html): оценка звёздами,
-// текст с подсказкой и кнопка Submit. Состояние и черновик держит хук
-// useReviewForm; во время отправки заблокированы и кнопка, и вся форма.
-// Компонент рассчитан на монтирование под конкретный offerId (key у
-// потребителя): при смене предложения форма перечитывает чужой черновик.
+// текст с подсказкой и кнопка Submit. Состояние, валидация и черновик
+// держит хук useReviewForm; во время отправки заблокированы и кнопка,
+// и вся форма. Компонент рассчитан на монтирование под конкретный offerId
+// (key у потребителя): при смене предложения форма перечитывает чужой
+// черновик.
+//
+// Этап 7: отправка идёт настоящим запросом POST /comments/{offerId} через
+// thunk Redux. Хук получает её функцией-аргументом - его автомат (H8)
+// сам переводит форму в submitting и решает, успех это или ошибка.
 
 const RATING_OPTIONS = [1, 2, 3, 4, 5] as const;
 
@@ -23,19 +31,41 @@ interface ReviewFormProps {
 }
 
 export function ReviewForm({offerId}: ReviewFormProps) {
-  const {rating, text, status, error, isValid, setRating, setText, submit} = useReviewForm(offerId);
+  const dispatch = useAppDispatch();
+
+  // Значения для отправки читаются из ref: функция-аргумент объявлена до
+  // вызова хука (это его параметр), а свежие rating/text появляются в его
+  // результате. Эффект после каждого рендера обновляет ref - к моменту
+  // клика по Submit значения там уже последние.
+  const formValuesRef = useRef({rating: 0, text: ''});
+
+  // Отправка через thunk Redux (этап 7): POST /comments/{offerId}. Функция
+  // объявлена без useCallback сознательно: свежая версия на каждом рендере
+  // доезжает до хука через зависимости его submit.
+  async function submitReviewToServer(): Promise<void> {
+    const {rating, text} = formValuesRef.current;
+
+    await dispatch(postReview({offerId, comment: text, rating})).unwrap();
+  }
+
+  const form = useReviewForm(offerId, submitReviewToServer);
+
+  useEffect(() => {
+    formValuesRef.current = {rating: form.rating, text: form.text};
+  });
+
   const ratingGroupId = useId();
-  const isSubmitting = status === 'submitting';
+  const isSubmitting = form.status === 'submitting';
 
   function handleSubmit(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
-    submit();
+    form.submit();
   }
 
   function handleRatingChange(event: React.ChangeEvent<HTMLInputElement>) {
     const nextRating = Number(event.currentTarget.value);
 
-    setRating(Number.isInteger(nextRating) ? nextRating : 0);
+    form.setRating(Number.isInteger(nextRating) ? nextRating : 0);
   }
 
   return (
@@ -56,7 +86,7 @@ export function ReviewForm({offerId}: ReviewFormProps) {
                   id={optionId}
                   name={`${ratingGroupId}-rating`}
                   value={option}
-                  checked={rating === option}
+                  checked={form.rating === option}
                   onChange={handleRatingChange}
                   disabled={isSubmitting}
                 />
@@ -78,10 +108,10 @@ export function ReviewForm({offerId}: ReviewFormProps) {
         maxLength={300}
         placeholder="Tell how was your stay, what you like and what can be improved"
         aria-describedby="review-hint"
-        value={text}
+        value={form.text}
         disabled={isSubmitting}
         onChange={(event) => {
-          setText(event.currentTarget.value);
+          form.setText(event.currentTarget.value);
         }}
       />
 
@@ -90,13 +120,17 @@ export function ReviewForm({offerId}: ReviewFormProps) {
           To submit review please make sure to set rating and describe your stay with at least{' '}
           <b>{String(MIN_REVIEW_TEXT_LENGTH)} characters</b>.
         </p>
-        {status === 'error' && error !== null ? (
-          <p className="form-error" role="alert">{error}</p>
+        {form.status === 'error' && form.error !== null ? (
+          <p className="form-error" role="alert">{form.error}</p>
         ) : null}
-        {status === 'success' ? (
+        {form.status === 'success' ? (
           <p className="review-form__hint" role="status">Your review has been posted.</p>
         ) : null}
-        <button className="button review-form__submit" type="submit" disabled={!isValid || isSubmitting}>
+        <button
+          className="button review-form__submit"
+          type="submit"
+          disabled={!form.isValid || isSubmitting}
+        >
           {isSubmitting ? 'Submitting…' : 'Submit'}
         </button>
       </div>

@@ -4,6 +4,7 @@ import {OfferCardList} from '@/entities/offer';
 import {CityMap} from '@/shared/ui/city-map/city-map';
 import type {YandexMapPoint} from '@/shared/ui/city-map/city-map';
 import {Rating} from '@/shared/ui/rating/rating';
+import {PageLoader, RequestError} from '@/shared/ui/page-states/page-states';
 import {capitalize, formatReviewDate, pluralize} from '../lib/format';
 import {ReviewForm} from './review-form';
 
@@ -12,18 +13,35 @@ import {ReviewForm} from './review-form';
 // источник данных), форма отзыва для авторизованного (H8), карта с тремя
 // соседями и текущим предложением и карточки соседей. Наведение на карточки
 // здесь цвет маркера не меняет - по ТЗ подсветка только на главной.
+//
+// С этапа 7 соседи и отзывы - отдельные запросы: пока едут, секции
+// показывают спиннер, при сбое - сообщение с «Try again» (общий повтор
+// страницы, как у основного запроса H2).
 
 const GALLERY_MAX_IMAGES = 6;
 const REVIEWS_MAX_COUNT = 10;
+
+type SectionStatus = 'idle' | 'loading' | 'success' | 'error';
 
 interface OfferDetailsProps {
   offer: Offer;
   reviews: Review[];
   nearbyOffers: OfferPreview[];
+  reviewsStatus?: SectionStatus;
+  nearbyStatus?: SectionStatus;
+  onSectionRetry?: () => void;
   isAuthorized: boolean;
 }
 
-export function OfferDetails({offer, reviews, nearbyOffers, isAuthorized}: OfferDetailsProps) {
+export function OfferDetails({
+  offer,
+  reviews,
+  nearbyOffers,
+  reviewsStatus = 'success',
+  nearbyStatus = 'success',
+  onSectionRetry,
+  isAuthorized,
+}: OfferDetailsProps) {
   const galleryImages = offer.images.slice(0, GALLERY_MAX_IMAGES);
   const visibleReviews = reviews.slice(0, REVIEWS_MAX_COUNT);
   const descriptionParagraphs = offer.description.split('\n\n');
@@ -145,6 +163,16 @@ export function OfferDetails({offer, reviews, nearbyOffers, isAuthorized}: Offer
             <h2 className="offer__section-title" id="reviews-title">
               Reviews · <span className="reviews__amount">{reviews.length}</span>
             </h2>
+            {reviewsStatus === 'loading' || reviewsStatus === 'idle' ? (
+              <PageLoader text="Loading reviews…" />
+            ) : null}
+            {reviewsStatus === 'error' ? (
+              <RequestError
+                onRetry={() => {
+                  onSectionRetry?.();
+                }}
+              />
+            ) : null}
             <ul className="reviews__list">
               {visibleReviews.map((review) => (
                 <li className="review" key={review.id}>
@@ -182,7 +210,19 @@ export function OfferDetails({offer, reviews, nearbyOffers, isAuthorized}: Offer
       </div>
 
       <section className="container offer__map" aria-label="Map of places nearby">
-        <CityMap city={offer.city} points={nearbyMapPoints} activePointId={offer.id} />
+        {nearbyStatus === 'loading' || nearbyStatus === 'idle' ? (
+          <PageLoader text="Loading nearby offers…" />
+        ) : null}
+        {nearbyStatus === 'error' ? (
+          <RequestError
+            onRetry={() => {
+              onSectionRetry?.();
+            }}
+          />
+        ) : null}
+        {nearbyStatus === 'success' ? (
+          <CityMap city={offer.city} points={nearbyMapPoints} activePointId={offer.id} />
+        ) : null}
       </section>
 
       <section className="container near-places" aria-labelledby="near-title">

@@ -1,15 +1,18 @@
 import type {ReactElement, ReactNode} from 'react';
 import {MemoryRouter} from 'react-router';
+import {Provider} from 'react-redux';
 import {render, screen, within} from '@testing-library/react';
 import {describe, expect, it} from 'vitest';
 import {OfferDetails} from './offer-details';
 import type {Offer, OfferPreview, Review} from '@/entities/offer';
+import {createTestStore} from '@/app/store/create-test-store';
 
 // Тесты страницы предложения (этап 2): рейтинг без округления, склонения
 // Bedroom/Bedrooms и adult/adults, галерея до 6 фото, отзывы с датами,
 // хозяин и соседние предложения. Срез pages не зависит от src/mocks (FSD:
 // моки подключает только app), поэтому данные объявлены здесь и повторяют
 // выборку моков; интеграцию с ней проверяет routes.test.tsx.
+// Форма отзыва (этап 7) диспатчит thunk - нужен тестовый стор.
 
 function makeOffer(overrides: Partial<Offer> = {}): Offer {
   return {
@@ -95,10 +98,17 @@ const nearbyOffers: OfferPreview[] = [
   makePreview('4', 'Nice, cozy, warm big bed apartment'),
 ];
 
-// Экран содержит <Link> - нужен контекст роутера.
+// Экран содержит <Link> - нужен контекст роутера; форма отзыва
+// (авторизованный пользователь) диспатчит thunk - нужен стор.
 function renderOfferDetails(props: Partial<Parameters<typeof OfferDetails>[0]> = {}) {
+  const testStore = createTestStore();
+
   function RouterWrapper({children}: {children: ReactNode}) {
-    return <MemoryRouter>{children}</MemoryRouter>;
+    return (
+      <MemoryRouter>
+        <Provider store={testStore.store}>{children}</Provider>
+      </MemoryRouter>
+    );
   }
 
   const ui: ReactElement = (

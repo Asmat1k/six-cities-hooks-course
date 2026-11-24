@@ -1,5 +1,5 @@
 import {Navigate, useParams} from 'react-router';
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import {addTransitionType, startTransition} from 'react';
 import type {ReactNode} from 'react';
 import type {RouteObject} from 'react-router';
@@ -9,18 +9,22 @@ import {MainPage} from '@/pages/main';
 import {NotFoundPage} from '@/pages/not-found';
 import {OfferPage} from '@/pages/offer';
 import {AppLayout} from '@/app/ui/app-layout';
-import {getAuthInfo} from '@/mocks/auth';
+import {CITIES, CITY_NAMES, DEFAULT_CITY_NAME} from '@/shared/config/cities';
 import {
-  CITIES,
-  CITY_NAMES,
-  DEFAULT_CITY_NAME,
-  getFavoriteOffers,
-  getNearbyOffers,
-  getOfferById,
-} from '@/mocks/offers';
-import {getReviewsByOfferId} from '@/mocks/reviews';
-import {changeCity, selectCityName, selectOffers} from '@/app/store';
+  changeCity,
+  fetchFavorites,
+  fetchOffers,
+  selectAuthInfo,
+  selectCatalogStatus,
+  selectCityName,
+  selectFavoriteIds,
+  selectFavoritesList,
+  selectFavoritesStatus,
+  selectOffers,
+} from '@/app/store';
 import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
+import {useOfferLoader} from '@/hooks/use-offer-loader/use-offer-loader';
+import {PageLoader, RequestError} from '@/shared/ui/page-states/page-states';
 
 // Маршруты приложения (React Router 8, Data Mode): `/`, `/login`,
 // `/favorites`, `/offer/:id` и `*` -> 404. Именованные маршруты объявлены
@@ -28,50 +32,91 @@ import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
 // не совпадают с маршрутами и попадают на экран 404, как прочие неизвестные
 // адреса.
 //
-// КТ2 (этап 6): выбранный город и список предложений живут в Redux. Слой
-// app по-прежнему единственное место, где моки подключаются к интерфейсу:
-// хранилище наполняется при старте (app/store/singleton.ts), а здесь
-// страница главной получает пропсы из store. Серверных HTTP-статусов в SPA
-// нет: приватность и 404 проверяются поведением - редиректом или экраном
-// 404 без смены адреса.
+// Этап 7: слой app соединяет сервер и страницы. Главная и избранное
+// читают данные из Redux (их наполняют thunk-и), страница предложения
+// грузится через useOfferLoader (H2): статусы, отмена, автоповтор и
+// экран 404 по несуществующему id. Приватность и обратный guard - по
+// настоящему состоянию сессии из Redux.
 
 const LOGIN_PATH = '/login';
 const MAIN_PATH = '/';
 
+// Служебный экран маршрута: состояния загрузки и ошибки лежат в том же
+// каркасе, что и страницы, - `.page__main` с контейнером и общим `<title>`.
+function RouteStateScreen({children}: {children: ReactNode}) {
+  return (
+    <main className="page__main">
+      <div className="container">
+        <title>Six Cities</title>
+        {children}
+      </div>
+    </main>
+  );
+}
+
 // Приватный маршрут: гостю вместо дерева избранного возвращается редирект
 // на `/login` (replace - без записи в истории), список не рендерится.
+// Пока идёт проверка сеанса, маршруты вовсе не монтируются (AppLayout),
+// так что вошедший с токеном не успевает получить ложный редирект.
 function PrivateRoute({children}: {children: ReactNode}) {
-  const auth = getAuthInfo();
+  const auth = useAppSelector(selectAuthInfo);
 
-  return auth ? children : <Navigate to={LOGIN_PATH} replace />;
+  return auth !== null ? children : <Navigate to={LOGIN_PATH} replace />;
 }
 
 // Обратный guard: авторизованному `/login` не показывается - его возвращает
 // на главную вместо формы входа.
 function GuestRoute({children}: {children: ReactNode}) {
-  const auth = getAuthInfo();
+  const auth = useAppSelector(selectAuthInfo);
 
-  return auth ? <Navigate to={MAIN_PATH} replace /> : children;
+  return auth !== null ? <Navigate to={MAIN_PATH} replace /> : children;
 }
 
-// Адаптер страницы предложения: читает `:id` из адреса, находит мок и
-// передаёт его вместе с отзывами, соседями и статусом авторизации.
-// Неизвестный ID рендерит тот же экран 404, что и маршрут `*`, - URL при
-// этом не меняется.
+// Адаптер страницы предложения (H2): читает `:id` из адреса и грузит
+// предложение, соседей и отзывы через useOfferLoader. Отмена гонок,
+// автоповторы и статусы - внутри хука; здесь только выбор экрана:
+// загрузка - спиннер, 404 - экран 404, сетевой сбой - сообщение и кнопка
+// «Повторить».
 function OfferRoute() {
   const {id} = useParams();
-  const offer = id !== undefined ? getOfferById(id) : undefined;
+  const isAuthorized = useAppSelector((state) => selectAuthInfo(state) !== null);
+  const loader = useOfferLoader(id ?? '');
 
-  if (!offer) {
+  if (loader.status === 'idle' || loader.status === 'loading') {
+    return (
+      <RouteStateScreen>
+        <PageLoader text="Loading offer…" />
+      </RouteStateScreen>
+    );
+  }
+
+  if (loader.status === 'not-found') {
+    return <NotFoundPage />;
+  }
+
+  if (loader.status === 'error') {
+    return (
+      <RouteStateScreen>
+        <RequestError text={loader.error ?? undefined} onRetry={loader.retry} />
+      </RouteStateScreen>
+    );
+  }
+
+  const offer = loader.offer;
+
+  if (offer === null) {
     return <NotFoundPage />;
   }
 
   return (
     <OfferPage
       offer={offer}
-      reviews={getReviewsByOfferId(offer.id)}
-      nearbyOffers={getNearbyOffers(offer.id)}
-      isAuthorized={getAuthInfo() !== null}
+      reviews={loader.reviews}
+      nearbyOffers={loader.nearby}
+      reviewsStatus={loader.reviewsStatus}
+      nearbyStatus={loader.nearbyStatus}
+      onSectionRetry={loader.retry}
+      isAuthorized={isAuthorized}
     />
   );
 }
@@ -93,10 +138,17 @@ function getCityTransitionType(previousCityName: string, nextCityName: string): 
 // city-forward / city-back и обновляет отображаемую проекцию внутри
 // startTransition. Список отображаемого города выбирается из тех же
 // данных Redux - без дублирования.
+//
+// Этап 7: каталог приходит с сервера. Пока он не загружен - спиннер;
+// когда сервер недоступен и данных нет - экран ошибки с «Try again».
+// Уже показанный список не сменяется спиннером при фоновой перезагрузке
+// (например, после входа): данные на экране честнее пустого мигания.
 function MainRoute() {
   const store = useAppStore();
   const dispatch = useAppDispatch();
   const selectedCityName = useAppSelector(selectCityName);
+  const offers = useAppSelector(selectOffers);
+  const catalogStatus = useAppSelector(selectCatalogStatus);
 
   const [displayedCityName, setDisplayedCityName] = useState(selectedCityName);
   const displayedCityNameRef = useRef(displayedCityName);
@@ -121,8 +173,29 @@ function MainRoute() {
     return store.subscribe(handleStoreChange);
   }, [store]);
 
+  const hasOffers = offers.length > 0;
+
+  if ((catalogStatus === 'idle' || catalogStatus === 'loading') && !hasOffers) {
+    return (
+      <RouteStateScreen>
+        <PageLoader text="Loading offers…" />
+      </RouteStateScreen>
+    );
+  }
+
+  if (catalogStatus === 'error' && !hasOffers) {
+    return (
+      <RouteStateScreen>
+        <RequestError
+          onRetry={() => {
+            void dispatch(fetchOffers());
+          }}
+        />
+      </RouteStateScreen>
+    );
+  }
+
   const displayedCity = CITIES[displayedCityName] ?? CITIES[DEFAULT_CITY_NAME];
-  const offers = useAppSelector(selectOffers);
 
   return (
     <MainPage
@@ -137,8 +210,50 @@ function MainRoute() {
   );
 }
 
+// Избранное: данные всегда с сервера отдельным запросом (GET /favorite),
+// поэтому грузит сам маршрут, а не страница. Видимый список фильтруется
+// по подтверждённому множеству id: удалённое предложение исчезает сразу,
+// не дожидаясь перезагрузки. Приватность обеспечивает PrivateRoute.
+function FavoritesRoute() {
+  const dispatch = useAppDispatch();
+  const favoriteIds = useAppSelector(selectFavoriteIds);
+  const list = useAppSelector(selectFavoritesList);
+  const status = useAppSelector(selectFavoritesStatus);
+
+  useEffect(() => {
+    void dispatch(fetchFavorites());
+  }, [dispatch]);
+
+  const visibleOffers = useMemo(
+    () => list.filter((offer) => favoriteIds.includes(offer.id)),
+    [list, favoriteIds],
+  );
+
+  if (status === 'idle' || status === 'loading') {
+    return (
+      <RouteStateScreen>
+        <PageLoader text="Loading favorites…" />
+      </RouteStateScreen>
+    );
+  }
+
+  if (status === 'error') {
+    return (
+      <RouteStateScreen>
+        <RequestError
+          onRetry={() => {
+            void dispatch(fetchFavorites());
+          }}
+        />
+      </RouteStateScreen>
+    );
+  }
+
+  return <FavoritesPage offers={visibleOffers} />;
+}
+
 // Рабочая таблица маршрутов: `getAppRoutes()` вызывается при создании
-// роутера (браузерного или тестового), поэтому demo-флаг и данные читаются
+// роутера (браузерного или тестового), поэтому данные и guard-ы читаются
 // в момент создания, а не на этапе импорта модуля.
 export function getAppRoutes(): RouteObject[] {
   return [
@@ -164,7 +279,7 @@ export function getAppRoutes(): RouteObject[] {
           caseSensitive: true,
           element: (
             <PrivateRoute>
-              <FavoritesPage offers={getFavoriteOffers()} />
+              <FavoritesRoute />
             </PrivateRoute>
           ),
         },

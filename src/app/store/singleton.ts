@@ -1,10 +1,6 @@
 import {configureAppStore} from './store';
-import {fillOffers} from './app-slice';
-import {getOffers} from '@/mocks/offers';
 
-// Единственный экземпляр хранилища на приложение. Моки КТ2 подключает
-// только слой app (FSD): список предложений заполняется здесь один раз при
-// старте. На этапе 7 то же действие начнут вызывать thunk-и с сервера,
-// а моки отсюда уйдут.
+// Единственный экземпляр хранилища на приложение. С этапа 7 наполнять
+// его моками больше не нужно: предложения, сессия и избранное грузят
+// thunk-и с сервера, стартовые вызовы делает слой app (app-layout).
 export const appStore = configureAppStore();
-appStore.dispatch(fillOffers(getOffers()));

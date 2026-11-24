@@ -1,7 +1,7 @@
-// Моки предложений для КТ (этапы 2-6). Каталог src/mocks/ требует ТЗ
-// (TASKS.md, этап 2); по решению ревью он остаётся единственным хранилищем
-// данных. Типы приходят через публичные API сущностей FSD, а сами моки
-// подключает только слой app и передаёт дальше через props либо Redux.
+// Моки предложений для КТ (этапы 2-6, с этапа 7 - только для тестов:
+// приложение берёт данные с сервера). Каталог src/mocks/ требует ТЗ
+// (TASKS.md, этап 2) и остаётся источником тест-данных: юнит-тесты
+// маршрутов и срезов отвечают этими данными на перехваченные HTTP-запросы.
 //
 // Одна исходная выборка обслуживает и краткие карточки, и страницы
 // предложений: название, цена, ID и рейтинг всегда совпадают.
@@ -11,50 +11,20 @@
 // вкладки. Амстердамские моки (ID 1-4) не менялись: на них завязаны тесты
 // КТ1. По ТЗ город по умолчанию - Paris.
 
-import type {City, Location, Offer, OfferPreview} from '@/entities/offer';
+import type {Location, Offer, OfferPreview} from '@/entities/offer';
+import {CITIES as SHARED_CITIES} from '@/shared/config/cities';
 
-function makeCity(name: string, latitude: number, longitude: number): City {
-  return {
-    name,
-    location: {
-      latitude,
-      longitude,
-      zoom: 10,
-    },
-  };
-}
+// Справочник городов (названия, центры для карты) общий для приложения и
+// моков - живёт в shared/config/cities.ts. Отсюда переэкспортируется для
+// совместимости старых импортов тестов.
+export {CITY_NAMES, CITIES, DEFAULT_CITY_NAME} from '@/shared/config/cities';
 
-// Шесть городов ТЗ с координатами для центра карты (Яндекс Карты ждут
-// [долготу, широту] - конвертация в хуке H5).
-const AMSTERDAM = makeCity('Amsterdam', 52.38333, 4.9);
-const PARIS = makeCity('Paris', 48.85661, 2.35222);
-const COLOGNE = makeCity('Cologne', 50.938361, 6.959811);
-const BRUSSELS = makeCity('Brussels', 50.846557, 4.351697);
-const HAMBURG = makeCity('Hamburg', 53.550341, 10.000654);
-const DUSSELDORF = makeCity('Dusseldorf', 51.225401, 6.776313);
-
-export const CITY_NAMES: readonly string[] = [
-  'Paris',
-  'Cologne',
-  'Brussels',
-  'Amsterdam',
-  'Hamburg',
-  'Dusseldorf',
-];
-
-// Города по имени: вкладки отдают только имя, а карте нужен центр - этот
-// справочник соединяет их без дублирования координат в компонентах.
-export const CITIES: Readonly<Record<string, City>> = {
-  Paris: PARIS,
-  Cologne: COLOGNE,
-  Brussels: BRUSSELS,
-  Amsterdam: AMSTERDAM,
-  Hamburg: HAMBURG,
-  Dusseldorf: DUSSELDORF,
-};
-
-// Город по умолчанию из ТЗ (PROJECT.md, раздел 3.1).
-export const DEFAULT_CITY_NAME = 'Paris';
+const PARIS = SHARED_CITIES.Paris;
+const COLOGNE = SHARED_CITIES.Cologne;
+const BRUSSELS = SHARED_CITIES.Brussels;
+const AMSTERDAM = SHARED_CITIES.Amsterdam;
+const HAMBURG = SHARED_CITIES.Hamburg;
+const DUSSELDORF = SHARED_CITIES.Dusseldorf;
 
 function offerLocation(latitude: number, longitude: number): Location {
   return {

@@ -24,6 +24,10 @@ export function Icons() {
       <symbol id="icon-arrow" viewBox="0 0 12 12">
         <path d="m2 4 4 4 4-4" strokeLinecap="round" strokeLinejoin="round" />
       </symbol>
+      <symbol id="icon-alert" viewBox="0 0 20 20">
+        <circle cx="10" cy="10" r="8" />
+        <path d="M10 6v5M10 14h.01" strokeLinecap="round" />
+      </symbol>
       <symbol id="icon-close" viewBox="0 0 20 20">
         <path d="m5 5 10 10M15 5 5 15" strokeLinecap="round" />
       </symbol>

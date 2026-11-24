@@ -819,3 +819,53 @@ ol {
   stroke: currentColor;
   stroke-width: 2;
 }
+
+/* ---------- Иллюстрация «Сервер недоступен» (внутри .empty) ---------- */
+/* Из markup/css/pages/states.css: рисунок сервера для экрана ошибки
+   (shared/ui/page-states, используется всеми страницами). */
+
+.server-art__bg {
+  fill: var(--color-line);
+}
+
+.server-art__unit {
+  fill: var(--color-surface);
+}
+
+.server-art__led {
+  fill: var(--color-muted);
+}
+
+.server-art__led--error {
+  fill: var(--color-error);
+}
+
+.server-art__slot {
+  fill: none;
+  stroke: var(--color-line);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.server-art__cross {
+  fill: none;
+  stroke: var(--color-error);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+
+/* ---------- Форма отзыва в процессе отправки ---------- */
+/* Общий fieldset, который блокирует всё внутри формы (markup/css/pages/
+   states.css): сама форма - со страницы предложения. */
+
+.review-form__body {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.review-form[aria-busy="true"] .field,
+.review-form[aria-busy="true"] .rating-input {
+  opacity: 0.6;
+}

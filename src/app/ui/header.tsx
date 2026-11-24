@@ -9,12 +9,14 @@ const FAVORITES_PATH = '/favorites';
 interface HeaderProps {
   auth: AuthInfo | null;
   favoritesCount: number;
+  onSignOut: () => void;
 }
 
-// Шапка из вёрстки: логотип и блок пользователя. Данные приходит из layout
-// приложения, здесь только отображение; текущий путь нужен лишь для
-// aria-current на странице входа, как в вёрстке.
-export function Header({auth, favoritesCount}: HeaderProps) {
+// Шапка из вёрстки: логотип и блок пользователя. С этапа 7 статус сессии
+// настоящий: гость видит «Sign in», авторизованный - email, число
+// избранного и «Sign out» (markup/favorites.html). Данные приходят из
+// layout приложения; здесь только отображение и кнопка выхода.
+export function Header({auth, favoritesCount, onSignOut}: HeaderProps) {
   const pathname = useLocation().pathname;
 
   if (!auth) {
@@ -69,6 +71,20 @@ export function Header({auth, favoritesCount}: HeaderProps) {
               {favoritesCount}
             </span>
           </Link>
+          <button className="user-nav__link user-nav__link--signout" type="button" onClick={onSignOut}>
+            <span className="user-nav__label">Sign out</span>
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M8 4H4v12h4M12 6l4 4-4 4M16 10H8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
         </nav>
       </div>
     </header>

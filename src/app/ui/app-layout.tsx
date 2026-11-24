@@ -5,11 +5,19 @@ import {useEffect, useLayoutEffect, useRef, useState, startTransition, addTransi
 import type {ViewTransitionClassPerType} from 'react';
 import {ViewTransition} from 'react';
 import type {ReactNode} from 'react';
-import type {AuthInfo} from '@/entities/user';
-import {Icons} from '@/shared/ui/icons/icons';
-import {getAuthInfo} from '@/mocks/auth';
-import {getFavoriteOffers} from '@/mocks/offers';
+import {
+  checkAuth,
+  fetchOffers,
+  logout,
+  selectAuthInfo,
+  selectFavoriteIds,
+  selectVerifiedToken,
+} from '@/app/store';
 import {appStore} from '@/app/store';
+import {useAppDispatch, useAppSelector} from '@/app/store/hooks';
+import {readToken} from '@/shared/api/token';
+import {Icons} from '@/shared/ui/icons/icons';
+import {PageLoader} from '@/shared/ui/page-states/page-states';
 import {Footer} from './footer';
 import {Header} from './header';
 
@@ -17,6 +25,14 @@ import {Header} from './header';
 // маршрутное содержимое и подвал. `ScrollRestoration` один на всё
 // приложение: SPA-переход открывает новый экран с верхней точки, а «Назад»
 // возвращает сохранённую позицию прокрутки исходной страницы.
+//
+// Этап 7: сессия и данные - с сервера. При старте проверяется сеанс
+// (GET /login по токену из localStorage) и грузится каталог (GET /offers);
+// пока идёт проверка, маршруты не монтируются - приватный маршрут не
+// успеет отправить гостя на /login до ответа сервера. Шапка живёт на
+// Redux: email, число избранного и «Sign out» видны на всех страницах.
+// Каталог перезагружается при смене состояния сеанса: флаги isFavorite
+// сервер размечает для текущего пользователя.
 //
 // M3: смена экрана предложения анимируется через React ViewTransition.
 // Отображаемый useOutlet переводится на новый pathname ТОЛЬКО переходным
@@ -213,20 +229,45 @@ function useScrollPositionMemory(displayed: DisplayedRoute) {
   }, [displayed, location, navigationType]);
 }
 
-export function AppLayout() {
-  // Заглушка статуса из КТ1: гость по умолчанию, demo-пользователь - только
-  // при сборке с VITE_SIX_CITIES_MOCK_AUTH=1 (см. src/mocks/auth.ts).
-  const auth: AuthInfo | null = getAuthInfo();
-  const favoritesCount = getFavoriteOffers().length;
+function AppLayoutContent() {
+  const dispatch = useAppDispatch();
+  const authInfo = useAppSelector(selectAuthInfo);
+  const verifiedToken = useAppSelector(selectVerifiedToken);
+  const isAuthorized = authInfo !== null;
+  const favoriteIds = useAppSelector(selectFavoriteIds);
+
   const displayed = useAnimatedOutlet();
   useScrollPositionMemory(displayed);
 
+  // Проверка сеанса при старте: по токену из localStorage (GET /login).
+  // Без токена thunk завершается гостем без единого запроса.
+  useEffect(() => {
+    void dispatch(checkAuth());
+  }, [dispatch]);
+
+  // Каталог предложений: грузится при старте и перечитывается при смене
+  // состояния сеанса - флаги isFavorite сервер размечает по токену.
+  useEffect(() => {
+    void dispatch(fetchOffers());
+  }, [dispatch, isAuthorized]);
+
+  // Сеансу можно верить, когда подтверждён именно ТЕКУЩИЙ токен
+  // (проверка при старте, вход или выход). Пока токен другой или его
+  // никто не проверял - маршруты ждут: приватный экран не должен успеть
+  // отправить вошедшего на /login до ответа сервера.
+  const isSessionKnown = verifiedToken === readToken();
 
   return (
-    <Provider store={appStore}>
+    <>
       <Icons />
       <div className="page">
-        <Header auth={auth} favoritesCount={favoritesCount} />
+        <Header
+          auth={authInfo}
+          favoritesCount={favoriteIds.length}
+          onSignOut={() => {
+            void dispatch(logout());
+          }}
+        />
         <ViewTransition
           name="route"
           key={displayed.pathname}
@@ -234,11 +275,30 @@ export function AppLayout() {
           exit={ROUTE_EXIT_CLASSES}
           update={NO_TRANSITION_CLASSES}
         >
-          {displayed.element}
+          {isSessionKnown ? (
+            displayed.element
+          ) : (
+            <main className="page__main">
+              <div className="container">
+                <title>Six Cities</title>
+                <PageLoader text="Checking your session…" />
+              </div>
+            </main>
+          )}
         </ViewTransition>
         <Footer />
       </div>
       <ScrollRestoration />
+    </>
+  );
+}
+
+export function AppLayout() {
+  // Провайдер здесь же: сам каркас (шиапка, счётчик избранного, статусы
+  // сеанса) тоже читает Redux, а не только дочерние маршруты.
+  return (
+    <Provider store={appStore}>
+      <AppLayoutContent />
     </Provider>
   );
 }

@@ -1,14 +1,38 @@
 import {configureStore} from '@reduxjs/toolkit';
-import {appReducer} from './app-slice';
+import type {AxiosInstance} from 'axios';
+import {api as defaultApi} from '@/shared/api/api';
+import {authReducer} from './auth-slice';
+import {catalogReducer} from './catalog-slice';
+import {cityReducer} from './city-slice';
+import {favoritesReducer} from './favorites-slice';
+import {offerPageReducer} from './offer-slice';
 
-// Конфигурация хранилища Redux Toolkit (этап 6). Создаётся один раз на всё
-// приложение: фабрика нужна тестам и будущему preloadedState.
+// Конфигурация хранилища Redux Toolkit (этапы 6-9). Срезы разделены по
+// предметным областям: сессия (auth), каталог (catalog), город (city),
+// избранное (favorites), страница предложения (offer). Экземпляр axios
+// передаётся thunk-ам через extraArgument (Д13): приложение использует
+// единственный api-клиент, тесты - собственный экземпляр под
+// axios-mock-adapter для изолированных сценариев.
 
-export function configureAppStore() {
+export interface ConfigureAppStoreOptions {
+  api?: AxiosInstance;
+}
+
+export function configureAppStore(options: ConfigureAppStoreOptions = {}) {
+  const extraArgument = options.api ?? defaultApi;
+
   return configureStore({
     reducer: {
-      app: appReducer,
+      auth: authReducer,
+      catalog: catalogReducer,
+      city: cityReducer,
+      favorites: favoritesReducer,
+      offer: offerPageReducer,
     },
+    middleware: (getDefaultMiddleware) =>
+      getDefaultMiddleware({
+        thunk: {extraArgument},
+      }),
   });
 }
 
