@@ -181,6 +181,69 @@ export function MainPage({
 
   const displayedCityName = displayedCity.name;
 
+  // Пустой город (этап 8, markup/main-empty.html): «No places to stay
+  // available», вместо карты - статичная заглушка.
+  if (cityOffers.length === 0) {
+    return (
+      <>
+        <title>{`Six Cities - ${displayedCityName}`}</title>
+
+        <main className="page__main">
+          <h1 className="visually-hidden">Cities</h1>
+          <nav className="cities" aria-label="Cities">
+            <div className="container">
+              <ul className="cities__list">
+                {cityNames.map((cityName) => {
+                  const isActive = cityName === selectedCityName;
+                  const linkClassName = isActive ? 'cities__link cities__link--active' : 'cities__link';
+
+                  return (
+                    <li key={cityName}>
+                      <button
+                        type="button"
+                        className={linkClassName}
+                        aria-current={isActive ? 'page' : undefined}
+                        onClick={() => {
+                          onCityChange(cityName);
+                        }}
+                      >
+                        {cityName}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </nav>
+
+          <div className="container places-layout places-layout--empty">
+            <section className="places places-layout__list" aria-labelledby="places-empty-title">
+              <div className="empty places__empty">
+                <img className="empty__image" src="/img/no-places.svg" width="160" height="160" alt="" />
+                <h2 className="empty__title" id="places-empty-title">No places to stay available</h2>
+                <p className="empty__text">
+                  We could not find any property available at the moment in {displayedCityName}
+                </p>
+              </div>
+            </section>
+
+            <div className="places-layout__map" aria-hidden="true">
+              <div className="map-placeholder">
+                <img
+                  className="map-placeholder__image"
+                  src="/img/map-placeholder.svg"
+                  width="400"
+                  height="400"
+                  alt=""
+                />
+              </div>
+            </div>
+          </div>
+        </main>
+      </>
+    );
+  }
+
   return (
     <>
       <title>{`Six Cities - ${displayedCityName}`}</title>

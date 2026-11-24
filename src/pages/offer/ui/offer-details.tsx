@@ -5,6 +5,7 @@ import {CityMap} from '@/shared/ui/city-map/city-map';
 import type {YandexMapPoint} from '@/shared/ui/city-map/city-map';
 import {Rating} from '@/shared/ui/rating/rating';
 import {PageLoader, RequestError} from '@/shared/ui/page-states/page-states';
+import {useOptimisticFavorite} from '@/hooks/use-optimistic-favorite/use-optimistic-favorite';
 import {capitalize, formatReviewDate, pluralize} from '../lib/format';
 import {ReviewForm} from './review-form';
 
@@ -46,7 +47,6 @@ export function OfferDetails({
   const visibleReviews = reviews.slice(0, REVIEWS_MAX_COUNT);
   const descriptionParagraphs = offer.description.split('\n\n');
   const hostClassName = offer.host.isPro ? 'host host--pro' : 'host';
-  const favoriteAction = offer.isFavorite ? 'Remove from favorites' : 'Add to favorites';
 
   // Карта «неподалёку»: три соседних предложения синим и текущее - оранжевым.
   const nearbyMapPoints: readonly YandexMapPoint[] = [
@@ -56,6 +56,13 @@ export function OfferDetails({
     })),
     {id: offer.id, location: offer.location},
   ];
+
+  // Этап 8: закладка предложения - оптимистичный слой H9, как у карточек.
+  const favorite = useOptimisticFavorite(offer.id, offer.isFavorite);
+  const bookmarkClassName = favorite.isFavorite
+    ? 'bookmark offer-summary__bookmark bookmark--active'
+    : 'bookmark offer-summary__bookmark';
+  const favoriteAction = favorite.isFavorite ? 'Remove from favorites' : 'Add to favorites';
 
   return (
     <main className="page__main offer">
@@ -102,13 +109,13 @@ export function OfferDetails({
             <p className="offer-summary__price">
               <b>€{offer.price}</b> / night
             </p>
-            {/* Как и в карточке: переключение избранного - будущий этап,
-                поэтому закладка отключена - вид из вёрстки сохранён. */}
+            {/* Закладка - оптимистичный слой H9 (этап 8): мгновенное
+                переключение с откатом при ошибке. */}
             <button
-              className="bookmark offer-summary__bookmark"
+              className={bookmarkClassName}
               type="button"
-              aria-pressed={offer.isFavorite}
-              disabled
+              aria-pressed={favorite.isFavorite}
+              onClick={favorite.toggle}
             >
               <svg aria-hidden="true">
                 <use href="#icon-bookmark" />

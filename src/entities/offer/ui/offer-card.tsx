@@ -2,6 +2,7 @@ import {Link} from 'react-router';
 import type {ReactNode} from 'react';
 import type {OfferPreview} from '../model/domain';
 import {Rating} from '@/shared/ui/rating/rating';
+import {useOptimisticFavorite} from '@/hooks/use-optimistic-favorite/use-optimistic-favorite';
 
 // Карточка предложения из вёрстки (markup/main.html). Данные - только через
 // props; карточка переиспользуется на главной, в избранном и на странице
@@ -12,6 +13,10 @@ import {Rating} from '@/shared/ui/rating/rating';
 // наведении И при фокусе с клавиатуры (PROJECT.md, 10.2: подсветка маркера
 // должна срабатывать и без мыши). isActive ставит класс --active: он
 // подсвечивает карточку и служит для карты (H5) оранжевым маркером.
+//
+// Этап 8: закладка живая - через оптимистичный слой H9. Иконка меняется
+// мгновенно; подтверждённый флаг приходит из Redux (offer.isFavorite
+// обновляется срезом каталога по ответу POST /favorite).
 
 interface OfferCardProps {
   offer: OfferPreview;
@@ -26,12 +31,13 @@ function capitalize(text: string): string {
 
 export function OfferCard({offer, variant = 'grid', isActive = false, onActiveChange}: OfferCardProps) {
   const isRow = variant === 'row';
+  const favorite = useOptimisticFavorite(offer.id, offer.isFavorite);
   const baseCardClassName = isRow ? 'place-card place-card--row' : 'place-card';
   const cardClassName = isActive ? `${baseCardClassName} place-card--active` : baseCardClassName;
-  const bookmarkClassName = offer.isFavorite
+  const bookmarkClassName = favorite.isFavorite
     ? 'bookmark place-card__bookmark bookmark--active'
     : 'bookmark place-card__bookmark';
-  const favoriteAction = offer.isFavorite ? 'Remove from favorites' : 'Add to favorites';
+  const favoriteAction = favorite.isFavorite ? 'Remove from favorites' : 'Add to favorites';
   const typeLabel = capitalize(offer.type);
 
   const handleActivate = () => {
@@ -42,15 +48,12 @@ export function OfferCard({offer, variant = 'grid', isActive = false, onActiveCh
     onActiveChange?.(null);
   };
 
-  // Закладка избранного в КТ1 не интерактивна: переключение появится в будущих
-  // этапах. `disabled` сохраняет вид из вёрстки, но убирает кнопку из
-  // табуляции - она не получает фокус и не обещает неработающее действие.
   const bookmark = (
     <button
       className={bookmarkClassName}
       type="button"
-      aria-pressed={offer.isFavorite}
-      disabled
+      aria-pressed={favorite.isFavorite}
+      onClick={favorite.toggle}
     >
       <svg aria-hidden="true">
         <use href="#icon-bookmark" />

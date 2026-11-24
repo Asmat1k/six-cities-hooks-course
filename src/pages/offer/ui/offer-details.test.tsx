@@ -134,11 +134,17 @@ describe('OfferDetails', () => {
     expect(screen.getByText('Premium', {selector: '.offer__badge'})).toBeInTheDocument();
   });
 
-  it('renders the booking bookmark disabled (favorites toggle is out of KT1)', () => {
+  it('renders the live booking bookmark pressed for a favorite offer', () => {
+    // Этап 8: закладка интерактивна (H9); без провайдера - деградация
+    // в no-op, вид определяется подтверждённым флагом предложения.
     renderOfferDetails();
 
     const booking = screen.getByRole('complementary', {name: 'Booking'});
-    expect(within(booking).getByRole('button', {name: 'Add to favorites'})).toBeDisabled();
+    expect(within(booking).getByRole('button', {name: 'Add to favorites'})).toBeEnabled();
+    expect(within(booking).getByRole('button', {name: 'Add to favorites'})).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
   });
 
   it('shows at most six gallery images', () => {

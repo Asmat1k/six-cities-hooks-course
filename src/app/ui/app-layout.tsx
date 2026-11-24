@@ -17,6 +17,10 @@ import {appStore} from '@/app/store';
 import {useAppDispatch, useAppSelector} from '@/app/store/hooks';
 import {readToken} from '@/shared/api/token';
 import {Icons} from '@/shared/ui/icons/icons';
+import {
+  OptimisticFavoritesProvider,
+  useOptimisticFavoritesCount,
+} from '@/hooks/use-optimistic-favorite/use-optimistic-favorite';
 import {PageLoader} from '@/shared/ui/page-states/page-states';
 import {Footer} from './footer';
 import {Header} from './header';
@@ -236,6 +240,10 @@ function AppLayoutContent() {
   const isAuthorized = authInfo !== null;
   const favoriteIds = useAppSelector(selectFavoriteIds);
 
+  // Счётчик шапки - оптимистичный (H9): меняется мгновенно вместе с
+  // нажатием кнопки на любой странице и откатывается при ошибке.
+  const favoritesCount = useOptimisticFavoritesCount(favoriteIds);
+
   const displayed = useAnimatedOutlet();
   useScrollPositionMemory(displayed);
 
@@ -263,7 +271,7 @@ function AppLayoutContent() {
       <div className="page">
         <Header
           auth={authInfo}
-          favoritesCount={favoriteIds.length}
+          favoritesCount={favoritesCount}
           onSignOut={() => {
             void dispatch(logout());
           }}
@@ -294,11 +302,15 @@ function AppLayoutContent() {
 }
 
 export function AppLayout() {
-  // Провайдер здесь же: сам каркас (шиапка, счётчик избранного, статусы
-  // сеанса) тоже читает Redux, а не только дочерние маршруты.
+  // Провайдер здесь же: сам каркас (шапка, счётчик избранного, статусы
+  // сеанса) тоже читает Redux, а не только дочерние маршруты. Внутри -
+  // общий оптимистичный слой H9: карточки, страница предложения и
+  // счётчик шапки делят одну очередь.
   return (
     <Provider store={appStore}>
-      <AppLayoutContent />
+      <OptimisticFavoritesProvider>
+        <AppLayoutContent />
+      </OptimisticFavoritesProvider>
     </Provider>
   );
 }

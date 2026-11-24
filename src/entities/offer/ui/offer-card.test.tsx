@@ -99,18 +99,21 @@ describe('OfferCard', () => {
     expect(screen.queryByText('Premium')).not.toBeInTheDocument();
   });
 
-  it('renders the bookmark disabled, pressed only for favorite offers', () => {
+  it('renders the live bookmark pressed only for favorite offers', () => {
+    // Этап 8: закладка интерактивна - оптимистичный слой H9. Без
+    // провайдера (этот изолированный тест карточки) кнопка деградирует
+    // в no-op, но остаётся доступной, а вид полностью определяется
+    // подтверждённым флагом предложения.
     const {rerender, container} = renderWithRouter(<OfferCard offer={premiumApartment} />);
     const addBookmark = screen.getByRole('button', {name: 'Add to favorites'});
     expect(addBookmark).toHaveAttribute('aria-pressed', 'false');
-    // Переключение избранного - вне КТ1: кнопка недоступна для действия.
-    expect(addBookmark).toBeDisabled();
+    expect(addBookmark).toBeEnabled();
     expect(container.querySelector('.bookmark--active')).not.toBeInTheDocument();
 
     rerender(<OfferCard offer={favoriteRoom} />);
     const removeBookmark = screen.getByRole('button', {name: 'Remove from favorites'});
     expect(removeBookmark).toHaveAttribute('aria-pressed', 'true');
-    expect(removeBookmark).toBeDisabled();
+    expect(removeBookmark).toBeEnabled();
     expect(container.querySelector('.bookmark--active')).toBeInTheDocument();
   });
 

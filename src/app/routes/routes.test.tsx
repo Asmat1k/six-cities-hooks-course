@@ -219,6 +219,20 @@ describe('routes: guest mode', () => {
 
     expect(await screen.findByRole('heading', {name: '4 places to stay in Paris'})).toBeInTheDocument();
   });
+
+  it('shows the empty city state instead of the map when Paris has no offers', async () => {
+    // Сервер отвечает без парижских предложений (этап 8, main-empty).
+    mock.onGet('/offers').reply(200, getOffers().filter((offer) => offer.city.name !== 'Paris'));
+    renderRoute('/');
+
+    expect(await screen.findByRole('heading', {name: 'No places to stay available'})).toBeInTheDocument();
+    expect(
+      screen.getByText('We could not find any property available at the moment in Paris'),
+    ).toBeInTheDocument();
+    // Вместо карты - статичная заглушка из вёрстки.
+    expect(document.querySelector('.map-placeholder')).toBeInTheDocument();
+    expect(document.querySelector('.map')).not.toBeInTheDocument();
+  });
 });
 
 describe('routes: signed-in mode (token + GET /login 200)', () => {
@@ -288,6 +302,42 @@ describe('routes: signed-in mode (token + GET /login 200)', () => {
       expect(screen.getByRole('link', {name: /Sign in/})).toBeInTheDocument();
     });
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('toggles favorites from the page: counter moves at once, the card disappears', async () => {
+    const favorites = getFavoriteOffers();
+
+    mock.onGet('/favorite').reply(200, favorites);
+    // Ответ удаления - семантически честный: isFavorite false.
+    mock.onPost('/favorite/2/0').reply(200, {...favorites[0], isFavorite: false});
+    renderRoute('/favorites');
+
+    expect(await screen.findByRole('heading', {level: 1, name: 'Saved listing'})).toBeInTheDocument();
+    expect(screen.getByLabelText('В избранном: 2')).toBeInTheDocument();
+
+    // Убираем первое избранное (карточка «Wood and stone place», id 2).
+    await userEvent.click(screen.getAllByRole('button', {name: 'Remove from favorites'})[0]);
+
+    // Счётчик в шапке изменился мгновенно, карточка исчезла.
+    expect(await screen.findByLabelText('В избранном: 1')).toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.queryByRole('link', {name: 'Wood and stone place'})).not.toBeInTheDocument();
+
+    // Сервер получил ровно один запрос удаления.
+    const favoritePosts = mock.history.post.filter((entry) => entry.url?.includes('/favorite/'));
+
+    expect(favoritePosts).toHaveLength(1);
+    expect(favoritePosts[0].url).toContain('/favorite/2/0');
+  });
+
+  it('shows Nothing yet saved for the empty favorites list', async () => {
+    mock.onGet('/favorite').reply(200, []);
+    renderRoute('/favorites');
+
+    expect(await screen.findByRole('heading', {name: 'Nothing yet saved'})).toBeInTheDocument();
+    expect(screen.getByRole('link', {name: 'Find a place'})).toHaveAttribute('href', '/');
+    expect(document.title).toBe('Six Cities - Favorites (0)');
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
   });
 });
 
