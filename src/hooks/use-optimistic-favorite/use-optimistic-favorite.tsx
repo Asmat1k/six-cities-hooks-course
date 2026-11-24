@@ -1,5 +1,6 @@
 import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
+import {startTransition, useOptimistic} from 'react';
 import {useNavigate} from 'react-router';
 import {selectAuthInfo, selectFavoriteIds, toggleFavorite} from '@/app/store';
 import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
@@ -9,25 +10,31 @@ import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
 // сервера; при ошибке состояние откатывается к подтверждённому и
 // показывается сообщение (тост).
 //
-// Подтверждённое состояние - Redux (срез favorites: множество id из
-// ответов GET /offers, GET /favorite и POST /favorite). Поверх него -
-// общий слой намерений: провайдер держит последнее желание пользователя
-// по каждому id и очередь отправки.
+// M5 (React 19.0): внутренний слой переведён на useOptimistic поверх
+// подтверждённого состояния Redux. Подтверждение - срез favorites (множество
+// id из ответов GET /offers, GET /favorite и POST /favorite); намерения -
+// useOptimistic с чистым редьюсером, которому передаётся АБСОЛЮТНОЕ
+// намерение {id, status, revision}, а не toggle: каждое намерение
+// уникально (ревизия монотонна), вытесненная ревизия не применяется
+// повторно при наложении переходов.
 //
-// Быстрые повторные клики не ломают состояние (сериализация по id):
-//   - клик переключает намерение мгновенно (иконка и счётчик);
-//   - по каждому id летит максимум ОДИН запрос; следующие намерения
-//     обрабатывает цикл очереди после его ответа;
-//   - цикл завершается, когда подтверждённое состояние совпало с
-//     последним намерением - итог всегда совпадает с последним кликом
+// Откат ручного UI-слоя удалён: оптимистичное обновление вызывается
+// внутри startTransition(async ...) и переход ждёт разрешения СВОЕГО
+// намерения очередью; когда переход завершается, useOptimistic сам
+// возвращается к подтверждённой базе - при успехе она уже совпала с
+// намерением, при ошибке намерение исчезает и кнопка/счётчик честно
+// откатываются. Подтверждённая база остаётся единственным источником
+// правды.
+//
+// Снаружи не изменилось ничего (контракт - тесты хука):
+//   - сериализация POST по id: по каждому предложению летит максимум
+//     один запрос, цикл очереди дорабатывает каждое желание после
+//     ответа - итог быстрых кликов совпадает с последним намерением
 //     пользователя и с сервером;
-//   - при сбое намерение снимается (откат к подтверждённому), показывается
-//     сообщение; очередь по этому id останавливается.
-//
-// Гостя кнопка уводит на /login БЕЗ запроса на изменение. Ответы «старой
-// сессии» (выход во время полёта) отсекаются: намерения привязаны к
-// состоянию сеанса - после входа/выхода показанные намерения прошлой
-// сессии игнорируются, а цикл, начатый до смены сеанса, останавливается.
+//   - сверка с сервером: цикл завершается, только когда подтверждённое
+//     состояние совпало с желанием;
+//   - ответы «старой сессии» отсекаются (вход/выход в полёте);
+//   - гость уходит на /login БЕЗ запроса на изменение.
 //
 // Компоненты в изоляции (без провайдера - unit-тесты карточек) получают
 // честную деградацию: подтверждённое состояние и кнопка без действия;
@@ -50,20 +57,84 @@ interface OptimisticFavoritesContextValue {
 
 const OptimisticFavoritesContext = createContext<OptimisticFavoritesContextValue | null>(null);
 
-// Слой намерений привязан к состоянию сеанса: после входа/выхода прежние
-// намерения не показываются (устаревание вычисляется при рендере, без
-// синхронного setState в эффекте).
-interface IntentsState {
-  authorized: boolean | null;
-  intents: Record<string, boolean>;
-  pendingIds: string[];
+// Абсолютное намерение для чистого редьюсера: не «переключи», а «стало
+// так», с монотонной ревизией.
+interface FavoriteIntentAction {
+  id: string;
+  status: boolean;
+  revision: number;
 }
 
-const INITIAL_INTENTS_STATE: IntentsState = {authorized: null, intents: {}, pendingIds: []};
+interface OptimisticFavoritesState {
+  intents: Record<string, boolean>;
+  // Последняя применённая ревизия по id: вытесненные (завершённые)
+  // намерения не применяются повторно при наложении переходов.
+  revisions: Record<string, number>;
+}
 
-// Стабильные «пустые» значения для неактивного сеанса.
-const EMPTY_INTENTS: FavoriteIntents = {};
-const EMPTY_PENDING_IDS: readonly string[] = [];
+const EMPTY_OPTIMISTIC_STATE: OptimisticFavoritesState = {intents: {}, revisions: {}};
+
+// Редьюсер чистый и абсолютный: последняя ревизия побеждает, устаревшая
+// игнорируется.
+function optimisticFavoritesReducer(
+  state: OptimisticFavoritesState,
+  action: FavoriteIntentAction,
+): OptimisticFavoritesState {
+  const seenRevision = state.revisions[action.id] ?? 0;
+
+  if (action.revision <= seenRevision) {
+    return state;
+  }
+
+  return {
+    intents: {...state.intents, [action.id]: action.status},
+    revisions: {...state.revisions, [action.id]: action.revision},
+  };
+}
+
+// Ожидание id: переход, применивший намерение, ждёт, когда очередь
+// доработает до него.
+type SettleWaiter = () => void;
+
+function registerWaiter(
+  waiters: Map<string, SettleWaiter[]>,
+  offerId: string,
+  waiter: SettleWaiter,
+): void {
+  const existing = waiters.get(offerId) ?? [];
+  existing.push(waiter);
+  waiters.set(offerId, existing);
+}
+
+function settleWaiters(waiters: Map<string, SettleWaiter[]>, offerId: string): void {
+  const existing = waiters.get(offerId);
+
+  if (existing === undefined) {
+    return;
+  }
+
+  waiters.delete(offerId);
+
+  for (const waiter of existing) {
+    waiter();
+  }
+}
+
+function settleAllWaiters(waiters: Map<string, SettleWaiter[]>): void {
+  for (const [offerId] of waiters) {
+    settleWaiters(waiters, offerId);
+  }
+}
+
+// Ожидающие запросы привязаны к состоянию сеанса: после входа/выхода
+// прежние не показываются (устаревание вычисляется при рендере, без
+// синхронного setState в эффекте).
+interface PendingState {
+  authorized: boolean | null;
+  ids: string[];
+}
+
+const INITIAL_PENDING_STATE: PendingState = {authorized: null, ids: []};
 
 export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
   const dispatch = useAppDispatch();
@@ -71,47 +142,54 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
   const navigate = useNavigate();
   const isAuthorized = useAppSelector((state) => selectAuthInfo(state) !== null);
 
-  const [intentsState, setIntentsState] = useState<IntentsState>(INITIAL_INTENTS_STATE);
+  const [pendingState, setPendingState] = useState<PendingState>(INITIAL_PENDING_STATE);
   const [error, setError] = useState<string | null>(null);
 
-  // Желания и полёт - в ref: очередь живёт вне рендеров.
+  // useOptimistic поверх подтверждённой базы (база - первый аргумент):
+  // пока переход активен, показываются намерения; завершение перехода
+  // возвращает базу, и потребители читают подтверждённое состояние из Redux.
+  const [optimisticState, applyOptimisticIntent] = useOptimistic(
+    EMPTY_OPTIMISTIC_STATE,
+    optimisticFavoritesReducer,
+  );
+
+  // Очередь живёт вне рендеров: желания, полёт, ожидания, ревизии.
   const desiredRef = useRef(new Map<string, boolean>());
   const inFlightRef = useRef(new Set<string>());
-  // Состояние сеанса для цикла очереди: запущенный цикл сверяется с ним
+  const waitersRef = useRef(new Map<string, SettleWaiter[]>());
+  const revisionRef = useRef(0);
+  // Состояние сеанса для цикла очереди: начатый цикл сверяется с ним
   // после каждого ответа и останавливается, если сеанс сменился.
   const authorizedRef = useRef(isAuthorized);
 
   useEffect(() => {
     authorizedRef.current = isAuthorized;
 
-    // Намерения прошлой сессии недействительны: подтверждённое состояние
-    // перезагрузится каталогом и избранным.
+    // Желания и ожидания прошлой сессии недействительны: подтверждённое
+    // состояние перезагрузится каталогом и избранным, а зависшие переходы
+    // закрываются - их оптимистичные намерения откатятся сами.
     desiredRef.current.clear();
+    settleAllWaiters(waitersRef.current);
   }, [isAuthorized]);
 
-  // Показываются только намерения ТЕКУЩЕГО сеанса.
-  const isActiveSession = intentsState.authorized === isAuthorized;
-  const activeIntents = useMemo<FavoriteIntents>(
-    () => (isActiveSession ? intentsState.intents : EMPTY_INTENTS),
-    [isActiveSession, intentsState.intents],
-  );
+  // Показываются только ожидающие запросы ТЕКУЩЕГО сеанса.
+  const isActiveSession = pendingState.authorized === isAuthorized;
   const activePendingIds = useMemo<readonly string[]>(
-    () => (isActiveSession ? intentsState.pendingIds : EMPTY_PENDING_IDS),
-    [isActiveSession, intentsState.pendingIds],
+    () => (isActiveSession ? pendingState.ids : []),
+    [isActiveSession, pendingState.ids],
   );
 
   // Цикл очереди по одному id: крутится, пока подтверждённое состояние
   // не совпадёт с последним желанием. Новое желание в полёте не отменяет
-  // запрос - оно будет обработано следующим витком.
+  // запрос - оно будет обработано следующим витком. Завершение цикла
+  // (успех или сбой) отпускает все переходы, применившие намерения этого
+  // id: useOptimistic откатится к подтверждённой базе.
   const processQueue = useCallback(
     async (offerId: string, authorizedAtStart: boolean) => {
       inFlightRef.current.add(offerId);
-      setIntentsState((current) => ({
-        ...current,
+      setPendingState((current) => ({
         authorized: authorizedAtStart,
-        pendingIds: current.pendingIds.includes(offerId)
-          ? current.pendingIds
-          : [...current.pendingIds, offerId],
+        ids: current.ids.includes(offerId) ? current.ids : [...current.ids, offerId],
       }));
 
       try {
@@ -127,66 +205,38 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
           // Подтверждённое состояние догнало последнее намерение.
           if (desired === confirmed) {
             desiredRef.current.delete(offerId);
-            setIntentsState((current) => {
-              if (current.authorized !== authorizedAtStart) {
-                return current;
-              }
-
-              const nextIntents: Record<string, boolean> = {};
-
-              for (const [id, status] of Object.entries(current.intents)) {
-                if (id !== offerId) {
-                  nextIntents[id] = status;
-                }
-              }
-
-              return {...current, intents: nextIntents};
-            });
+            settleWaiters(waitersRef.current, offerId);
             break;
           }
 
           const result = await dispatch(toggleFavorite({offerId, status: desired}));
 
-          // Сеанс сменился (вход/выход в полёте): ответ не наш, состояние
-          // трогать нельзя.
+          // Сеанс сменился (вход/выход в полёте): ответ не наш, очередь
+          // останавливается, ожидания уже отпущены эффектом сеанса.
           if (authorizedRef.current !== authorizedAtStart) {
             return;
           }
 
           if (toggleFavorite.fulfilled.match(result)) {
-            // Подтверждение записано в Redux; виток перепроверит желание -
-            // пока оно совпадает с подтверждённым, цикл завершится.
+            // Подтверждение записано в Redux; виток перепроверит желание.
             continue;
           }
 
-          // Сбой: откат к подтверждённому + сообщение.
+          // Сбой: намерения отпускаются (откат произойдёт при завершении
+          // переходов), показывается сообщение.
           desiredRef.current.delete(offerId);
-          setIntentsState((current) => {
-            if (current.authorized !== authorizedAtStart) {
-              return current;
-            }
-
-            const nextIntents: Record<string, boolean> = {};
-
-            for (const [id, status] of Object.entries(current.intents)) {
-              if (id !== offerId) {
-                nextIntents[id] = status;
-              }
-            }
-
-            return {...current, intents: nextIntents};
-          });
+          settleWaiters(waitersRef.current, offerId);
           setError(result.payload?.message ?? FAVORITE_TOGGLE_ERROR_MESSAGE);
           break;
         }
       } finally {
         inFlightRef.current.delete(offerId);
-        setIntentsState((current) => {
+        setPendingState((current) => {
           if (current.authorized !== authorizedAtStart) {
             return current;
           }
 
-          return {...current, pendingIds: current.pendingIds.filter((id) => id !== offerId)};
+          return {...current, ids: current.ids.filter((id) => id !== offerId)};
         });
       }
     },
@@ -206,15 +256,27 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
 
       desiredRef.current.set(offerId, next);
       setError(null);
-      setIntentsState((current2) => ({
-        authorized: isAuthorized,
-        intents: {...current2.intents, [offerId]: next},
-        pendingIds: current2.pendingIds,
-      }));
+
+      // Ожидание регистрируется до запуска очереди: цикл может завершить
+      // работу по желанию этого же перехода.
+      const settled = new Promise<void>((resolve) => {
+        registerWaiter(waitersRef.current, offerId, resolve);
+      });
 
       if (!inFlightRef.current.has(offerId)) {
         void processQueue(offerId, isAuthorized);
       }
+
+      // Оптимистичное обновление - внутри перехода: применение абсолютного
+      // намерения, затем ожидание его разрешения очередью. Завершение
+      // перехода возвращает useOptimistic к подтверждённой базе.
+      revisionRef.current += 1;
+      const revision = revisionRef.current;
+
+      startTransition(async () => {
+        applyOptimisticIntent({id: offerId, status: next, revision});
+        await settled;
+      });
     },
     [isAuthorized, navigate, processQueue],
   );
@@ -225,13 +287,13 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
 
   const value = useMemo<OptimisticFavoritesContextValue>(
     () => ({
-      intents: activeIntents,
+      intents: optimisticState.intents,
       pendingIds: activePendingIds,
       toggle,
       error,
       clearError,
     }),
-    [activeIntents, activePendingIds, toggle, error, clearError],
+    [optimisticState.intents, activePendingIds, toggle, error, clearError],
   );
 
   return (
