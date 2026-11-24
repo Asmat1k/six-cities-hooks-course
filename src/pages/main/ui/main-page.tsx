@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useState} from 'react';
 import {ViewTransition} from 'react';
 import type {ViewTransitionClassPerType} from 'react';
 import type {City, OfferPreview} from '@/entities/offer';
@@ -9,10 +9,10 @@ import {useUrlState} from '@/hooks/use-url-state/use-url-state';
 import {useMediaQuery} from '@/hooks/use-media-query/use-media-query';
 import {PHONE_ONLY_QUERY} from '@/shared/lib/breakpoints';
 import {SEARCH_DEBOUNCE_MS} from '@/shared/config/variant';
+import {selectMapPoints, selectVisibleOffers} from '../model/main-selectors';
 import {
   DEFAULT_SORT_VALUE,
   parseSortValue,
-  sortOffers,
   type SortValue,
 } from '../model/sort-offers';
 import {SortMenu} from './sort-menu';
@@ -63,16 +63,6 @@ const NO_TRANSITION_CLASSES: ViewTransitionClassPerType = {default: 'none'};
 
 function parseSearchQuery(raw: string | null): string {
   return raw ?? '';
-}
-
-function filterByTitle(offers: readonly OfferPreview[], query: string): OfferPreview[] {
-  if (query === '') {
-    return [...offers];
-  }
-
-  const needle = query.toLowerCase();
-
-  return offers.filter((offer) => offer.title.toLowerCase().includes(needle));
 }
 
 interface MainPageProps {
@@ -129,24 +119,17 @@ export function MainPage({
     };
   }, [applySearch]);
 
-  const cityOffers = useMemo(
-    () => offers.filter((offer) => offer.city.name === displayedCity.name),
-    [offers, displayedCity.name],
-  );
+  // Выдача и точки карты - createSelector (модель страницы, этап 9):
+  // наведение на карточку и правки поля поиска не пересобирают массивы,
+  // а немемоизированные зависимости (запрос и сортировка из URL) меняют
+  // результат только при фактическом изменении значений.
+  const visibleOffers = selectVisibleOffers(offers, appliedQuery, sortValue);
 
-  const visibleOffers = useMemo(
-    () => sortOffers(filterByTitle(cityOffers, appliedQuery), sortValue),
-    [cityOffers, appliedQuery, sortValue],
-  );
-
-  // Маркеры карты те же, пока не сменился город или список: массив точек
-  // мемоизирован, иначе каждое наведение на карточку (новый рендер)
-  // пересобирало бы все маркеры. Хук H5 обновляет маркеры только при
-  // смене offers - поиск и сортировка карту не трогают.
-  const mapPoints = useMemo(
-    () => cityOffers.map((offer) => ({id: offer.id, location: offer.location})),
-    [cityOffers],
-  );
+  // Маркеры карты те же, пока не сменился город или список: точки
+  // мемоизированы селектором, иначе каждое наведение на карточку (новый
+  // рендер) пересобирало бы все маркеры. Хук H5 обновляет маркеры только
+  // при смене offers - поиск и сортировка карту не трогают.
+  const mapPoints = selectMapPoints(offers);
 
   // Телефон: показывается только выбранное - карта в режиме «Список» не
   // монтируется вовсе (H12), а не прячется через CSS.
@@ -183,7 +166,7 @@ export function MainPage({
 
   // Пустой город (этап 8, markup/main-empty.html): «No places to stay
   // available», вместо карты - статичная заглушка.
-  if (cityOffers.length === 0) {
+  if (offers.length === 0) {
     return (
       <>
         <title>{`Six Cities - ${displayedCityName}`}</title>

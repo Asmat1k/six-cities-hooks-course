@@ -1,38 +1,19 @@
 import {Link} from 'react-router';
 import type {OfferPreview} from '@/entities/offer';
 import {OfferCardList} from '@/entities/offer';
+import {selectFavoriteCityGroups} from '../model/favorites-selectors';
 
 // Избранное из вёрстки (markup/favorites.html): список сгруппирован по
 // городам, карточка та же, что на главной, но в компактном варианте `row`.
-// Удаление из избранного и пустое состояние - этап 8, в КТ1 их нет.
-
-interface CityGroup {
-  city: string;
-  offers: OfferPreview[];
-}
-
-function groupByCity(offers: OfferPreview[]): CityGroup[] {
-  const groups: CityGroup[] = [];
-
-  for (const offer of offers) {
-    const existingGroup = groups.find((group) => group.city === offer.city.name);
-
-    if (existingGroup) {
-      existingGroup.offers.push(offer);
-    } else {
-      groups.push({city: offer.city.name, offers: [offer]});
-    }
-  }
-
-  return groups;
-}
+// Группировка - мемоизированный селектор модели (этап 9); удаление
+// происходит кнопкой на карточке (H9), страница только показывает данные.
 
 interface FavoritesListProps {
   offers: OfferPreview[];
 }
 
 export function FavoritesList({offers}: FavoritesListProps) {
-  const groups = groupByCity(offers);
+  const groups = selectFavoriteCityGroups(offers);
 
   return (
     <div className="favorites">

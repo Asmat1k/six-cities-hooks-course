@@ -1,15 +1,18 @@
 import {Navigate, useParams} from 'react-router';
-import {useEffect, useMemo, useRef, useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {addTransitionType, startTransition} from 'react';
 import type {ReactNode} from 'react';
 import type {RouteObject} from 'react-router';
-import {FavoritesPage} from '@/pages/favorites';
+import {FavoritesPage, selectVisibleFavoriteOffers} from '@/pages/favorites';
 import {LoginPage} from '@/pages/login';
 import {MainPage} from '@/pages/main';
 import {NotFoundPage} from '@/pages/not-found';
 import {OfferPage} from '@/pages/offer';
 import {AppLayout} from '@/app/ui/app-layout';
-import {CITIES, CITY_NAMES, DEFAULT_CITY_NAME} from '@/shared/config/cities';
+import {useOfferLoader} from '@/hooks/use-offer-loader/use-offer-loader';
+import {useOptimisticFavoriteIntents} from '@/hooks/use-optimistic-favorite/use-optimistic-favorite';
+import {selectOffersByCity} from '@/app/store/catalog-selectors';
+import {PageLoader, RequestError} from '@/shared/ui/page-states/page-states';
 import {
   changeCity,
   fetchFavorites,
@@ -20,11 +23,9 @@ import {
   selectFavoriteIds,
   selectFavoritesList,
   selectFavoritesStatus,
-  selectOffers,
 } from '@/app/store';
 import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
-import {useOfferLoader} from '@/hooks/use-offer-loader/use-offer-loader';
-import {PageLoader, RequestError} from '@/shared/ui/page-states/page-states';
+import {CITIES, CITY_NAMES, DEFAULT_CITY_NAME} from '@/shared/config/cities';
 
 // Маршруты приложения (React Router 8, Data Mode): `/`, `/login`,
 // `/favorites`, `/offer/:id` и `*` -> 404. Именованные маршруты объявлены
@@ -147,7 +148,6 @@ function MainRoute() {
   const store = useAppStore();
   const dispatch = useAppDispatch();
   const selectedCityName = useAppSelector(selectCityName);
-  const offers = useAppSelector(selectOffers);
   const catalogStatus = useAppSelector(selectCatalogStatus);
 
   const [displayedCityName, setDisplayedCityName] = useState(selectedCityName);
@@ -173,7 +173,9 @@ function MainRoute() {
     return store.subscribe(handleStoreChange);
   }, [store]);
 
-  const hasOffers = offers.length > 0;
+  const hasOffers = useAppSelector((state) => selectOffersByCity(state, displayedCityName).length > 0);
+  // Выдача отображаемого города: мемоизированный селектор каталога (этап 9).
+  const cityOffers = useAppSelector((state) => selectOffersByCity(state, displayedCityName));
 
   if ((catalogStatus === 'idle' || catalogStatus === 'loading') && !hasOffers) {
     return (
@@ -202,7 +204,7 @@ function MainRoute() {
       cityNames={CITY_NAMES}
       selectedCityName={selectedCityName}
       displayedCity={displayedCity}
-      offers={offers}
+      offers={cityOffers}
       onCityChange={(cityName) => {
         dispatch(changeCity(cityName));
       }}
@@ -211,23 +213,21 @@ function MainRoute() {
 }
 
 // Избранное: данные всегда с сервера отдельным запросом (GET /favorite),
-// поэтому грузит сам маршрут, а не страница. Видимый список фильтруется
-// по подтверждённому множеству id: удалённое предложение исчезает сразу,
-// не дожидаясь перезагрузки. Приватность обеспечивает PrivateRoute.
+// поэтому грузит сам маршрут, а не страница. Видимый список строится по
+// оптимистичному представлению (как счётчик шапки): удалённая карточка
+// исчезает сразу, не дожидаясь подтверждения. Приватность - PrivateRoute.
 function FavoritesRoute() {
   const dispatch = useAppDispatch();
   const favoriteIds = useAppSelector(selectFavoriteIds);
   const list = useAppSelector(selectFavoritesList);
   const status = useAppSelector(selectFavoritesStatus);
+  const intents = useOptimisticFavoriteIntents();
 
   useEffect(() => {
     void dispatch(fetchFavorites());
   }, [dispatch]);
 
-  const visibleOffers = useMemo(
-    () => list.filter((offer) => favoriteIds.includes(offer.id)),
-    [list, favoriteIds],
-  );
+  const visibleOffers = selectVisibleFavoriteOffers(list, favoriteIds, intents);
 
   if (status === 'idle' || status === 'loading') {
     return (

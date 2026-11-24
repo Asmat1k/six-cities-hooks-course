@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useMemo, useState} from 'react';
 import {RouterProvider, createMemoryRouter} from 'react-router';
 import {act, fireEvent, render, screen, within} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -49,16 +49,22 @@ const OFFERS: OfferPreview[] = [
 const CITY_BY_NAME: Record<string, City> = {Paris: PARIS, Amsterdam: AMSTERDAM};
 
 // Стенд повторяет контракт MainRoute: город кликается - отображаемый
-// город меняется (в реальном приложении - через Redux и startTransition).
+// город меняется (в реальном приложении - через Redux и startTransition),
+// а предложения отображаемого города приходят уже отфильтрованными
+// мемоизированным селектором каталога (этап 9).
 function MainHarness() {
   const [displayedCity, setDisplayedCity] = useState<City>(PARIS);
+  const displayedOffers = useMemo(
+    () => OFFERS.filter((offer) => offer.city.name === displayedCity.name),
+    [displayedCity],
+  );
 
   return (
     <MainPage
       cityNames={CITY_NAMES}
       selectedCityName={displayedCity.name}
       displayedCity={displayedCity}
-      offers={OFFERS}
+      offers={displayedOffers}
       onCityChange={(cityName) => {
         setDisplayedCity(CITY_BY_NAME[cityName] ?? PARIS);
       }}

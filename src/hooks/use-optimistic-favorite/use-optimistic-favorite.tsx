@@ -379,6 +379,17 @@ export function useOptimisticFavoritesCount(confirmedIds: readonly string[]): nu
   return count;
 }
 
+// Стабильное «пустое» значение намерений вне провайдера.
+const EMPTY_INTENTS_VALUE: FavoriteIntents = {};
+
+// Активные намерения целиком (H9): для представлений, которым нужна карта
+// id -> желание (видимый список избранного строится по ней же, как счётчик).
+export function useOptimisticFavoriteIntents(): FavoriteIntents {
+  const context = useContext(OptimisticFavoritesContext);
+
+  return context?.intents ?? EMPTY_INTENTS_VALUE;
+}
+
 // Сообщение об ошибке переключения: тост показывает сам провайдер,
 // хук ниже даёт читать и закрывать его тестам и внешним слоям.
 export function useFavoriteToggleError(): {error: string | null; clearError: () => void} {
