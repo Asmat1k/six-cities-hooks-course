@@ -1,4 +1,5 @@
 import {useEffect, useState} from 'react';
+import {NavigationType, useLocation, useNavigationType} from 'react-router';
 import {ViewTransition} from 'react';
 import type {ViewTransitionClassPerType} from 'react';
 import type {City, OfferPreview} from '@/entities/offer';
@@ -7,8 +8,10 @@ import {CityMap} from '@/shared/ui/city-map/city-map';
 import {useDebouncedCallback} from '@/hooks/use-debounced-callback/use-debounced-callback';
 import {useUrlState} from '@/hooks/use-url-state/use-url-state';
 import {useMediaQuery} from '@/hooks/use-media-query/use-media-query';
+import {usePagedList} from '@/hooks/use-paged-list/use-paged-list';
+import {useScrollRestoration} from '@/hooks/use-scroll-restoration/use-scroll-restoration';
 import {PHONE_ONLY_QUERY} from '@/shared/lib/breakpoints';
-import {SEARCH_DEBOUNCE_MS} from '@/shared/config/variant';
+import {OFFERS_PAGE_SIZE, SEARCH_DEBOUNCE_MS} from '@/shared/config/variant';
 import {selectMapPoints, selectVisibleOffers} from '../model/main-selectors';
 import {
   DEFAULT_SORT_VALUE,
@@ -65,12 +68,27 @@ function parseSearchQuery(raw: string | null): string {
   return raw ?? '';
 }
 
+// Снимок представления главной для памяти записей истории (H7).
+// Структурный тип: хранит снимки слой app, страница только отдаёт данные.
+export interface MainViewDetails {
+  cityName: string;
+  sort: string;
+  query: string;
+  portionsCount: number;
+}
+
 interface MainPageProps {
   cityNames: readonly string[];
   selectedCityName: string;
   displayedCity: City;
   offers: readonly OfferPreview[];
   onCityChange: (cityName: string) => void;
+  // Восстановление «назад» (H7): порции и прокрутка снимка записи истории.
+  restoredPortions?: number;
+  restoredScrollY?: number;
+  // Снимок текущего представления для памяти записей истории (слой app
+  // хранит их вне размонтируемой главной).
+  onMainViewChange?: (details: MainViewDetails) => void;
 }
 
 export function MainPage({
@@ -79,16 +97,19 @@ export function MainPage({
   displayedCity,
   offers,
   onCityChange,
+  restoredPortions,
+  restoredScrollY,
+  onMainViewChange,
 }: MainPageProps) {
   const [sortValue, setSortValue] = useUrlState<SortValue>('sort', DEFAULT_SORT_VALUE, parseSortValue);
   const [appliedQuery, setQuery] = useUrlState('q', '', parseSearchQuery);
 
   // Локально живёт только ещё не применённый текст. Пока он есть, поле
-  // показывает его; как только URL меняется «извне» (Back/Forward), событие
-  // popstate сбрасывает его - и поле снова выводится из URL. Так поле
-  // восстанавливается из адреса на каждом POP-переходе, даже если q в
-  // соседних записях совпадает: набранный, но не применённый текст не имеет
-  // права пережить переход.
+  // показывает его; как только URL меняется «извне» (Back/Forward),
+  // набранный текст сбрасывается - и поле снова выводится из URL. Так
+  // поле восстанавливается из адреса на каждом POP-переходе, даже если q
+  // в соседних записях совпадает: набранный, но не применённый текст не
+  // имеет права пережить переход.
   const [pendingText, setPendingText] = useState<string | null>(null);
   const searchText = pendingText ?? appliedQuery;
   const [activeOfferId, setActiveOfferId] = useState<string | null>(null);
@@ -105,8 +126,7 @@ export function MainPage({
 
   // Back/Forward отменяет отложенный поиск синхронно, в самом событии, до
   // того как роутер обновит состояние: иначе таймер, доживший до нового
-  // адреса, дописал бы «своё» q в чужую запись истории. Здесь же поле
-  // отпускает набранный текст и дальше следует за URL.
+  // адреса, дописал бы «своё» q в чужую запись истории.
   useEffect(() => {
     function handlePopState() {
       applySearch.cancel();
@@ -119,6 +139,23 @@ export function MainPage({
     };
   }, [applySearch]);
 
+  // M6: при скрытии главной (Activity) эффекты снимаются, а таймер
+  // отложенного поиска отменяется cleanup-ом. «Недонабранный» текст не
+  // должен пережить скрытие и вернуться в поле: возврат «назад» читает
+  // свежий объект location, и рендер-фаза отпускает текст к URL записи -
+  // без setState в эффекте.
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const [seenLocation, setSeenLocation] = useState(location);
+
+  if (seenLocation !== location) {
+    setSeenLocation(location);
+
+    if (navigationType === NavigationType.Pop && pendingText !== null) {
+      setPendingText(null);
+    }
+  }
+
   // Выдача и точки карты - createSelector (модель страницы, этап 9):
   // наведение на карточку и правки поля поиска не пересобирают массивы,
   // а немемоизированные зависимости (запрос и сортировка из URL) меняют
@@ -130,6 +167,43 @@ export function MainPage({
   // рендер) пересобирало бы все маркеры. Хук H5 обновляет маркеры только
   // при смене offers - поиск и сортировка карту не трогают.
   const mapPoints = selectMapPoints(offers);
+
+  // Порции (H7, параметр варианта 3: OFFERS_PAGE_SIZE = 8). Сброс - по
+  // сигнатуре города/сортировки/поиска/состава выдачи: наведение на
+  // карточку и обновление флага избранного в сигнатуру не входят.
+  // Результат деструктурируется: значения текут в разметку локальными
+  // константами.
+  const listResetKey = `${displayedCity.name}|${sortValue}|${appliedQuery}|${visibleOffers
+    .map((offer) => offer.id)
+    .join(',')}`;
+  const {visibleItems, hasMore, portionsCount, observeSentinel} = usePagedList(
+    visibleOffers,
+    OFFERS_PAGE_SIZE,
+    {
+      resetKey: listResetKey,
+      initialPortions: restoredPortions,
+    },
+  );
+
+  // Прокрутка возвращается одним разом - когда список готов: данные
+  // на месте и порции восстановлены (H7).
+  useScrollRestoration(
+    restoredPortions !== undefined && restoredScrollY !== undefined
+      ? {portionsCount: restoredPortions, scrollY: restoredScrollY}
+      : null,
+    offers.length > 0 && portionsCount >= (restoredPortions ?? 1),
+  );
+
+  // Снимок представления - слою app после каждого коммита: по нему
+  // каркас пишет память записи истории (H7).
+  useEffect(() => {
+    onMainViewChange?.({
+      cityName: displayedCity.name,
+      sort: sortValue,
+      query: appliedQuery,
+      portionsCount,
+    });
+  });
 
   // Телефон: показывается только выбранное - карта в режиме «Список» не
   // монтируется вовсе (H12), а не прячется через CSS.
@@ -349,11 +423,17 @@ export function MainPage({
                 update={NO_TRANSITION_CLASSES}
               >
                 <div className="places-grid">
+                  {/* Заголовок выше считает ВСЮ выдачу города; здесь - */}
+                  {/* порции H7: показана первая, дальше - по детектору. */}
                   <OfferCardList
-                    offers={visibleOffers}
+                    offers={visibleItems}
                     activeOfferId={activeOfferId}
                     onActiveChange={setActiveOfferId}
                   />
+                  {hasMore ? (
+                    // Детектор подгрузки: пересечение докидывает порцию.
+                    <div className="places__sentinel" ref={observeSentinel} aria-hidden="true" />
+                  ) : null}
                 </div>
               </ViewTransition>
             </section>

@@ -1,7 +1,17 @@
-import {ScrollRestoration, useLocation, useNavigationType, useOutlet} from 'react-router';
+import {ScrollRestoration, UNSAFE_LocationContext as RouterLocationContext, useLocation, useNavigationType, useOutlet} from 'react-router';
 import {NavigationType} from 'react-router';
+import type {Location} from 'react-router';
 import {Provider} from 'react-redux';
-import {useEffect, useLayoutEffect, useRef, useState, startTransition, addTransitionType} from 'react';
+import {
+  Activity,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  startTransition,
+  addTransitionType,
+} from 'react';
 import type {ViewTransitionClassPerType} from 'react';
 import {ViewTransition} from 'react';
 import type {ReactNode} from 'react';
@@ -11,12 +21,15 @@ import {
   logout,
   selectAuthInfo,
   selectFavoriteIds,
+  selectIsCheckingAuth,
   selectVerifiedToken,
 } from '@/app/store';
 import {appStore} from '@/app/store';
 import {useAppDispatch, useAppSelector} from '@/app/store/hooks';
 import {readToken} from '@/shared/api/token';
 import {Icons} from '@/shared/ui/icons/icons';
+import {saveMainSnapshot} from './main-history';
+import {useOnlineStatus} from '@/hooks/use-online-status/use-online-status';
 import {
   OptimisticFavoritesProvider,
   useOptimisticFavoritesCount,
@@ -25,10 +38,11 @@ import {PageLoader} from '@/shared/ui/page-states/page-states';
 import {Footer} from './footer';
 import {Header} from './header';
 
-// Каркас приложения: SVG-спрайт, контейнер `.page`, шапка, анимируемое
-// маршрутное содержимое и подвал. `ScrollRestoration` один на всё
-// приложение: SPA-переход открывает новый экран с верхней точки, а «Назад»
-// возвращает сохранённую позицию прокрутки исходной страницы.
+// Каркас приложения: SVG-спрайт, контейнер `.page`, плашка сети (H11),
+// шапка, анимируемое маршрутное содержимое и подвал. `ScrollRestoration`
+// один на всё приложение: SPA-переход открывает новый экран с верхней
+// точки, а «Назад» возвращает сохранённую позицию прокрутки исходной
+// страницы.
 //
 // Этап 7: сессия и данные - с сервера. При старте проверяется сеанс
 // (GET /login по токену из localStorage) и грузится каталог (GET /offers);
@@ -39,7 +53,7 @@ import {Header} from './header';
 // сервер размечает для текущего пользователя.
 //
 // M3: смена экрана предложения анимируется через React ViewTransition.
-// Отображаемый useOutlet переводится на новый pathname ТОЛЬКО переходным
+// Отображаемое useOutlet переводится на новый pathname ТОЛЬКО переходным
 // обновлением с типом offer-forward / offer-back (классы по типу); правки
 // query (поиск, сортировка) состояние не трогают вовсе - тот же экран
 // перечитывает свежие параметры из контекста роутера срочным рендером.
@@ -48,10 +62,22 @@ import {Header} from './header';
 // (viewTransition, useViewTransitionState) не используется: в React Router
 // 8.5 он устарел.
 //
+// M6 (этап 9): главная живёт в каркасе СТАБИЛЬНЫМ слотом под
+// <Activity mode="hidden">, а не в таблице маршрутов. Уход на предложение
+// её не размонтирует - скрывает: состояние (город, поиск, порции H7,
+// наведённая карточка) и DOM переживают переход, эффекты (карта H5,
+// IntersectionObserver H7) остановлены. Пока главная скрыта, её контекст
+// маршрутизатора ЗАМОРОЖЕН: URL предложения не подменяет sort/q главной,
+// и дерево не перерисовывается на чужих переходах. Возврат «назад» просто
+// снимает скрытие - без отрисовки с нуля.
+//
 // Направление POP-перехода определяется индексами записей Navigation API
 // (`window.navigation.currentEntry.index`): Back - назад, Forward - вперёд;
 // произвольный POP не считается «назад» автоматически. Если API недоступен
 // или индекс не изменился - тип не проставляется, навигация без анимации.
+
+const MAIN_PATH = '/';
+const OFFLINE_BANNER_TEXT = 'Нет соединения';
 
 const ROUTE_ENTER_CLASSES: ViewTransitionClassPerType = {
   'offer-forward': 'vt-route-enter-forward',
@@ -72,6 +98,13 @@ type RouteTransitionType = 'offer-forward' | 'offer-back';
 interface DisplayedRoute {
   pathname: string;
   element: ReactNode;
+}
+
+// Контекст маршрутизатора для слота главной: то, что читают его
+// useLocation / useSearchParams / useNavigationType.
+interface MainRouterContext {
+  location: Location;
+  navigationType: NavigationType;
 }
 
 function isOfferPath(pathname: string): boolean {
@@ -186,19 +219,29 @@ function useAnimatedOutlet(): DisplayedRoute {
   return displayed;
 }
 
-// Восстановление прокрутки после переходной смены экрана. ScrollRestoration
-// применяет сохранённую позицию на коммите адреса - когда отображаемый
-// outlet ещё старый, и браузер зажимает высоту старой страницы. После
-// перехода на новый экран позиция повторно применяется уже против нового
-// DOM. Позицию пишет слушатель scroll - только пока экран соответствует
-// адресу: «промежуточные» прокрутки во время перехода не сохраняются.
-function useScrollPositionMemory(displayed: DisplayedRoute) {
+// Восстановление прокрутки после переходной смены экрана. Позицию пишет
+// слушатель scroll - только пока экран соответствует адресу:
+// «промежуточные» прокрутки во время перехода не сохраняются.
+//
+// H7: пока на экране главная, вместе с позицией пишется и снимок её
+// состояния (город/сортировка/поиск/порции) - по нему «назад» вернёт те
+// же порции и то же место. Финальный снимок записи пишется при уходе
+// с главной (M6: не размонтированием, а скрытием): порции могли вырасти
+// после последнего события прокрутки, а позиция берётся из памяти
+// прокрутки записи - window к этому моменту уже сброшена новым экраном,
+// и читать её было бы ошибкой (можно затереть верный снимок нулём).
+//
+// POP-возврат применяется здесь ПОСЛЕ переходной смены экрана - когда
+// отображаемое дерево соответствует записи: для главной (M6) это коммит
+// снятия скрытия с уже готовым DOM восстановленных порций.
+function useScrollPositionMemory(displayed: DisplayedRoute, frozenMainContext: MainRouterContext) {
   const location = useLocation();
   const navigationType = useNavigationType();
 
   const scrollPositionsRef = useRef(new Map<string, number>());
   const locationRef = useRef(location);
   const displayedRef = useRef(displayed);
+  const lastDisplayedPathnameRef = useRef(displayed.pathname);
 
   useLayoutEffect(() => {
     locationRef.current = location;
@@ -211,7 +254,15 @@ function useScrollPositionMemory(displayed: DisplayedRoute) {
         return;
       }
 
-      scrollPositionsRef.current.set(locationRef.current.key, window.scrollY);
+      const currentKey = locationRef.current.key;
+
+      scrollPositionsRef.current.set(currentKey, window.scrollY);
+
+      // Главная на экране: снимок для «назад» (H7) - представление
+      // страницы уже лежит в памяти записей (saveMainViewDetails).
+      if (locationRef.current.pathname === MAIN_PATH) {
+        saveMainSnapshot(currentKey, window.scrollY);
+      }
     }
 
     window.addEventListener('scroll', handleScroll, {passive: true});
@@ -219,6 +270,23 @@ function useScrollPositionMemory(displayed: DisplayedRoute) {
       window.removeEventListener('scroll', handleScroll);
     };
   }, []);
+
+  // Уход с главной: финальный снимок записи истории (H7). Ключ и город -
+  // из замороженного контекста: адрес уже сменился на предложение.
+  useLayoutEffect(() => {
+    const leftMain = lastDisplayedPathnameRef.current === MAIN_PATH && displayed.pathname !== MAIN_PATH;
+
+    lastDisplayedPathnameRef.current = displayed.pathname;
+
+    if (!leftMain || frozenMainContext.location.pathname !== MAIN_PATH) {
+      return;
+    }
+
+    saveMainSnapshot(
+      frozenMainContext.location.key,
+      scrollPositionsRef.current.get(frozenMainContext.location.key) ?? 0,
+    );
+  }, [displayed, frozenMainContext]);
 
   useLayoutEffect(() => {
     if (navigationType !== NavigationType.Pop) {
@@ -233,7 +301,7 @@ function useScrollPositionMemory(displayed: DisplayedRoute) {
   }, [displayed, location, navigationType]);
 }
 
-function AppLayoutContent() {
+function AppLayoutContent({mainSlot}: {mainSlot?: ReactNode}) {
   const dispatch = useAppDispatch();
   const authInfo = useAppSelector(selectAuthInfo);
   const verifiedToken = useAppSelector(selectVerifiedToken);
@@ -244,8 +312,37 @@ function AppLayoutContent() {
   // нажатием кнопки на любой странице и откатывается при ошибке.
   const favoritesCount = useOptimisticFavoritesCount(favoriteIds);
 
+  // H11: статус сети через useSyncExternalStore - плашка «Нет соединения»
+  // над шапкой и сигнал автоповтора для useOfferLoader.
+  const isOnline = useOnlineStatus();
+
+  const location = useLocation();
+  const navigationType = useNavigationType();
   const displayed = useAnimatedOutlet();
-  useScrollPositionMemory(displayed);
+  const isMainDisplayed = displayed.pathname === MAIN_PATH;
+
+  // Замороженный контекст маршрутизатора главной (M6) - состояние, а не
+  // ref: значение читается в рендере (провайдер слота). Обновляется
+  // рендер-фазой (паттерн «adjusting state during render») на каждом
+  // коммите с адресом главной; после ухода замирает на её последнем
+  // состоянии. Гейт - ЖИВОЙ адрес: коммит роутера на предложение приходит
+  // раньше переходной смены экрана, и главная не должна увидеть URL
+  // предложения даже на один кадр - иначе sort/q сбросятся, а порции H7
+  // потеряются.
+  const liveContext = useMemo<MainRouterContext>(
+    () => ({location, navigationType}),
+    [location, navigationType],
+  );
+  const isMainRouteActive = location.pathname === MAIN_PATH;
+  const [frozenMainContext, setFrozenMainContext] = useState<MainRouterContext>(liveContext);
+
+  if (isMainRouteActive && frozenMainContext.location !== location) {
+    setFrozenMainContext(liveContext);
+  }
+
+  const mainRouterContext = isMainRouteActive ? liveContext : frozenMainContext;
+
+  useScrollPositionMemory(displayed, frozenMainContext);
 
   // Проверка сеанса при старте: по токену из localStorage (GET /login).
   // Без токена thunk завершается гостем без единого запроса.
@@ -259,16 +356,40 @@ function AppLayoutContent() {
     void dispatch(fetchOffers());
   }, [dispatch, isAuthorized]);
 
-  // Сеансу можно верить, когда подтверждён именно ТЕКУЩИЙ токен
-  // (проверка при старте, вход или выход). Пока токен другой или его
-  // никто не проверял - маршруты ждут: приватный экран не должен успеть
-  // отправить вошедшего на /login до ответа сервера.
-  const isSessionKnown = verifiedToken === readToken();
+  // Сеансу можно верить, когда проверка ЗАВЕРШЕНА и подтверждён именно
+  // ТЕКУЩИЙ токен (проверка при старте, вход или выход). Пока токен
+  // другой или его никто не проверял - маршруты ждут: приватный экран
+  // не должен успеть отправить вошедшего на /login до ответа сервера.
+  // Подписка на isChecking - не только семантика, но и реактивность:
+  // 401 на чужом токене не меняет ни один токен-селектор (null -> null),
+  // и без неё завершение проверки не перерисовало бы каркас.
+  const isCheckingAuth = useAppSelector(selectIsCheckingAuth);
+  const isSessionKnown = !isCheckingAuth && verifiedToken === readToken();
+
+  // Слот главной под замороженным контекстом (M6): null-слот допустим для
+  // тестов каркаса, приложение всегда передаёт MainRoute. Алиас импорта
+  // снимает требования camelcase/PascalCase с внутреннего имени React
+  // Router - сам API остаётся официальным экспортом библиотеки.
+  const mainElement =
+    mainSlot === undefined ? null : (
+      <RouterLocationContext.Provider value={mainRouterContext}>
+        {mainSlot}
+      </RouterLocationContext.Provider>
+    );
 
   return (
     <>
       <Icons />
       <div className="page">
+        {/* H11: доступная плашка статуса сети над шапкой. */}
+        {!isOnline ? (
+          <div className="offline-bar" role="status">
+            <svg className="offline-bar__icon" aria-hidden="true">
+              <use href="#icon-alert" />
+            </svg>
+            {OFFLINE_BANNER_TEXT}
+          </div>
+        ) : null}
         <Header
           auth={authInfo}
           favoritesCount={favoritesCount}
@@ -276,23 +397,37 @@ function AppLayoutContent() {
             void dispatch(logout());
           }}
         />
+        {/* Один стабильный ребёнок (M3): вход/выход классов достаются
+            узлам, которые появились и исчезли внутри него, - смена
+            экрана анимируется прежними типами offer-forward / offer-back,
+            а правки query остаются 'none' без анимации. */}
         <ViewTransition
           name="route"
-          key={displayed.pathname}
           enter={ROUTE_ENTER_CLASSES}
           exit={ROUTE_EXIT_CLASSES}
           update={NO_TRANSITION_CLASSES}
         >
-          {isSessionKnown ? (
-            displayed.element
-          ) : (
-            <main className="page__main">
-              <div className="container">
-                <title>Six Cities</title>
-                <PageLoader text="Checking your session…" />
-              </div>
-            </main>
-          )}
+          <div className="page__routes">
+            {isSessionKnown ? (
+              <>
+                {/* M6: главная не размонтируется - прячется Activity.
+                    Состояние, DOM и подписки эффектов переживают уход. */}
+                <Activity mode={isMainDisplayed ? 'visible' : 'hidden'}>
+                  {mainElement}
+                </Activity>
+                {/* Остальные экраны - обычным outlet: при переходе дерево
+                    сменяется целиком. */}
+                {isMainDisplayed ? null : displayed.element}
+              </>
+            ) : (
+              <main className="page__main">
+                <div className="container">
+                  <title>Six Cities</title>
+                  <PageLoader text="Checking your session…" />
+                </div>
+              </main>
+            )}
+          </div>
         </ViewTransition>
         <Footer />
       </div>
@@ -301,7 +436,7 @@ function AppLayoutContent() {
   );
 }
 
-export function AppLayout() {
+export function AppLayout({mainSlot}: {mainSlot?: ReactNode}) {
   // Провайдер здесь же: сам каркас (шапка, счётчик избранного, статусы
   // сеанса) тоже читает Redux, а не только дочерние маршруты. Внутри -
   // общий оптимистичный слой H9: карточки, страница предложения и
@@ -309,7 +444,7 @@ export function AppLayout() {
   return (
     <Provider store={appStore}>
       <OptimisticFavoritesProvider>
-        <AppLayoutContent />
+        <AppLayoutContent mainSlot={mainSlot} />
       </OptimisticFavoritesProvider>
     </Provider>
   );

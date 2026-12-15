@@ -8,6 +8,10 @@ import {loadYandexMapsApi, type YandexMapsApi} from './load-yandex-maps';
 // пересобирает только маркеры, смена активного предложения перекрашивает
 // маркер через класс элемента. При размонтировании карта уничтожается
 // (destroy) - это же спасает от двойного монтирования в StrictMode.
+// Скрытие через <Activity> (M6) останавливает эффекты так же; при
+// повторном показе карта создаётся заново, и её «поколение» (mapVersion)
+// перезапускает эффекты центра, маркеров и подсветки - иначе их
+// сохранённые deps не заметили бы пересоздания.
 //
 // Без ключа (VITE_YANDEX_MAPS_KEY пуст) скрипт не грузится вовсе, статус
 // 'no-key'; при ошибке загрузки скрипта - 'error'. Компонент показывает
@@ -59,6 +63,15 @@ export function useYandexMap(
   const [status, setStatus] = useState<YandexMapStatus>(() =>
     readYandexMapsApiKeyValue() === '' ? 'no-key' : 'loading',
   );
+
+  // Счётчик «поколений карты» (M6): каждое (пере)создание карты в эффекте 1
+  // повышает версию. Эффекты центра, маркеров и подсветки держат её в
+  // deps: при возврате через <Activity> их состояние и статус 'ready'
+  // пережили скрытие, offers/city те же, и без версии асинхронное
+  // setStatus('ready') не было бы изменением - маркеры не повесились бы на
+  // НОВУЮ карту. Версия меняется ТОЛЬКО при создании карты, поэтому смена
+  // города или списка её не будоражит.
+  const [mapVersion, setMapVersion] = useState(0);
 
   // Актуальные пропсы для эффектов, создающих карту: город читается через
   // ref, чтобы карта не пересоздавалась при его смене - центр и маркеры
@@ -119,6 +132,10 @@ export function useYandexMap(
         markerElementsRef.current = new Map();
         markersRef.current = [];
         appliedLocationRef.current = initialRequest;
+        // Новое поколение карты: повышением версии эффекты 2-4 узнают о
+        // пересоздании даже тогда, когда статус не изменился (повторный
+        // показ через Activity, M6) - и вешают маркеры на НОВУЮ карту.
+        setMapVersion((version) => version + 1);
         setStatus('ready');
       },
       () => {
@@ -165,10 +182,13 @@ export function useYandexMap(
 
     appliedLocationRef.current = nextRequest;
     map.update({location: nextRequest});
-  }, [city, status]);
+  }, [city, status, mapVersion]);
 
   // Эффект 3: список маркеров пересобирается при смене предложений,
-  // но не карты. Цвет активного маркера трогает эффект 4.
+  // но не карты. mapVersion в deps: после пересоздания карты (повторный
+  // показ через Activity, M6) маркеры обязаны лечь на НОВУЮ карту - offers
+  // и статус при том же состоянии могли не измениться вовсе. Цвет
+  // активного маркера трогает эффект 4.
   useEffect(() => {
     const api = apiRef.current;
     const map = mapRef.current;
@@ -201,18 +221,20 @@ export function useYandexMap(
       markersRef.current.push(marker);
       markerElementsRef.current.set(offer.id, markerElement);
     }
-  }, [offers, status]);
+  }, [offers, status, mapVersion]);
 
   // Эффект 4: активное предложение перекрашивает только свой маркер.
   // `offers` в зависимостях: эффект 3 при смене предложений пересобирает
   // маркеры с чистыми элементами, и подсветку нужно применить заново,
-  // даже если активный id не менялся. При смене только activeOfferId
-  // маркеры не пересоздаются - их трогает лишь этот эффект.
+  // даже если активный id не менялся. `mapVersion` - по той же причине:
+  // после пересоздания карты (M6) подсветка ложится на новые элементы.
+  // При смене только activeOfferId маркеры не пересоздаются - их трогает
+  // лишь этот эффект.
   useEffect(() => {
     for (const [offerId, markerElement] of markerElementsRef.current) {
       markerElement.classList.toggle('marker--active', offerId === activeOfferId);
     }
-  }, [activeOfferId, offers, status]);
+  }, [activeOfferId, offers, status, mapVersion]);
 
   return status;
 }

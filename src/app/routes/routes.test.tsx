@@ -2,8 +2,10 @@ import {RouterProvider, createMemoryRouter} from 'react-router';
 import {act, render, screen, waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import MockAdapter from 'axios-mock-adapter';
-import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {getAppRoutes} from './routes';
+import {resetMainHistory} from '@/app/ui/main-history';
+import type {Offer, OfferPreview} from '@/entities/offer';
 import {
   appStore,
   changeCity,
@@ -359,5 +361,369 @@ describe('routes: stale token (GET /login 401)', () => {
     expect(router.state.location.pathname).toBe('/login');
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
     expect(await screen.findByRole('heading', {name: 'Sign in'})).toBeInTheDocument();
+  });
+});
+
+// ---------- Этап 9: порции H7, скрытие M6 и статус сети H11 ----------
+//
+// Регрессии маршрутов уровня КТ3: подгрузка порциями и возврат «назад»
+// с теми же порциями и прокруткой; главная под <Activity> не
+// размонтируется, а прячется (эффеты сняты, DOM и состояние живы);
+// офлайн-сбой страницы предложения возобновляется возвратом сети.
+// jsdom без IntersectionObserver - тест ставит управляемую заглушку и
+// срабатывает за браузер; window.scrollY замещается свойством, а прокрутка
+// отслеживается шпионом window.scrollTo (setup уже сделал его no-op).
+
+interface FakeRouteObserverInstance {
+  callback: IntersectionObserverCallback;
+  isActive: () => boolean;
+}
+
+class FakeRouteIntersectionObserver {
+  static instances: FakeRouteObserverInstance[] = [];
+
+  private active = true;
+
+  constructor(readonly callback: IntersectionObserverCallback) {
+    FakeRouteIntersectionObserver.instances.push({
+      callback,
+      isActive: () => this.active,
+    });
+  }
+
+  observe(): void {
+    // Хук только подключает детектор; записи доставляет тест.
+  }
+
+  disconnect(): void {
+    this.active = false;
+  }
+
+  unobserve(): void {
+    // Не используется хуком.
+  }
+
+  takeRecords(): IntersectionObserverEntry[] {
+    return [];
+  }
+}
+
+function fireRouteIntersection(instance: FakeRouteObserverInstance): void {
+  act(() => {
+    instance.callback([{isIntersecting: true} as IntersectionObserverEntry], {} as IntersectionObserver);
+  });
+}
+
+function lastRouteObserver(): FakeRouteObserverInstance {
+  const instance = FakeRouteIntersectionObserver.instances.at(-1);
+
+  if (instance === undefined) {
+    throw new Error('No IntersectionObserver was created');
+  }
+
+  return instance;
+}
+
+// Скрытая Activity-главная: React вешает display: none на корневой узел
+// скрытого дерева - ищем его снизу вверх от живого узла главной.
+function findHiddenAncestor(element: Element | null): Element | null {
+  let current = element;
+
+  while (current !== null) {
+    if ((current as HTMLElement).style.display === 'none') {
+      return current;
+    }
+
+    current = current.parentElement;
+  }
+
+  return null;
+}
+
+function makeCityOffers(cityName: string, count: number, idPrefix: string): OfferPreview[] {
+  const city = {
+    name: cityName,
+    location: {latitude: 48.85, longitude: 2.35, zoom: 12},
+  };
+
+  return Array.from({length: count}, (_, index) => ({
+    id: `${idPrefix}${String(index + 1)}`,
+    title: `${cityName} offer ${String(index + 1)}`,
+    type: 'apartment' as const,
+    price: 100 + index,
+    previewImage: '/img/offers/6.jpg',
+    city,
+    location: {latitude: 48.85 + index * 0.001, longitude: 2.35, zoom: 12},
+    isFavorite: false,
+    isPremium: false,
+    rating: 4 + (index % 2),
+  }));
+}
+
+function makeFullOffer(preview: OfferPreview): Offer {
+  return {
+    ...preview,
+    description: 'A quiet place for the regression test.',
+    bedrooms: 2,
+    goods: ['Wifi'],
+    host: {name: 'Max', avatarUrl: '/img/avatars/user-1.svg', isPro: false},
+    images: ['/img/offers/6.jpg'],
+    maxAdults: 2,
+  };
+}
+
+// Мок страницы предложения: полный объект + соседи + пустые отзывы.
+function mockFullOfferApi(offer: Offer): void {
+  mock.onGet(`/offers/${offer.id}`).reply(200, offer);
+  mock.onGet(`/offers/${offer.id}/nearby`).reply(200, []);
+  mock.onGet(`/comments/${offer.id}`).reply(200, []);
+}
+
+function setRouteOnline(nextOnline: boolean): void {
+  Object.defineProperty(window.navigator, 'onLine', {
+    value: nextOnline,
+    configurable: true,
+  });
+
+  act(() => {
+    window.dispatchEvent(new Event(nextOnline ? 'online' : 'offline'));
+  });
+}
+
+async function flushRouteSwap(): Promise<void> {
+  // Смена отображаемого экрана едет задачей анимации (setTimeout 0):
+  // промываем её, как остальные тесты маршрутов.
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 10);
+    });
+  });
+}
+
+function setWindowScrollY(value: number): void {
+  Object.defineProperty(window, 'scrollY', {value, configurable: true});
+
+  act(() => {
+    window.dispatchEvent(new Event('scroll'));
+  });
+}
+
+describe('routes: H7 portions with M6 Activity and H11 offline', () => {
+  let scrollToSpy: ReturnType<typeof vi.spyOn>;
+
+  const PARIS_OFFERS = makeCityOffers('Paris', 32, 'p');
+  const AMSTERDAM_OFFERS = makeCityOffers('Amsterdam', 20, 'a');
+
+  beforeEach(async () => {
+    // Память записей истории - модульный синглтон: каждый сценарий
+    // начинается с чистых снимков (ключи записей у memory-роутера
+    // совпадают между тестами: '0', '1', ...).
+    resetMainHistory();
+    FakeRouteIntersectionObserver.instances = [];
+    globalThis.IntersectionObserver =
+      FakeRouteIntersectionObserver as unknown as typeof IntersectionObserver;
+    scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    Object.defineProperty(window.navigator, 'onLine', {value: true, configurable: true});
+
+    // Гость по умолчанию: возможный прошлый сеанс закрыт.
+    mock.onDelete('/logout').reply(204);
+    await appStore.dispatch(logout(undefined));
+    appStore.dispatch(changeCity(DEFAULT_CITY_NAME));
+    appStore.dispatch(resetOfferPage());
+    appStore.dispatch(fetchOffers.fulfilled([], '', undefined));
+    appStore.dispatch(fetchFavorites.fulfilled([], '', undefined));
+  });
+
+  afterEach(() => {
+    scrollToSpy.mockRestore();
+    (globalThis as {IntersectionObserver?: typeof IntersectionObserver}).IntersectionObserver =
+      undefined;
+    Object.defineProperty(window, 'scrollY', {value: 0, configurable: true});
+    Object.defineProperty(window.navigator, 'onLine', {value: true, configurable: true});
+  });
+
+  it('Back returns the same three portions and scroll: the main is hidden, not unmounted (H7 + M6)', async () => {
+    mock.onGet('/offers').reply(200, PARIS_OFFERS);
+    const parisOffer = makeFullOffer(PARIS_OFFERS[0]);
+    mockFullOfferApi(parisOffer);
+
+    const {router} = renderRoute('/');
+    expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
+
+    // Первая порция (вариант 3: 8 карточек), детектор в DOM.
+    expect(screen.getAllByRole('article')).toHaveLength(8);
+    const citiesNodeBefore = document.querySelector('.cities');
+    const mainNodeBefore = document.querySelector('main.page__main');
+
+    // Докручиваем до третьей порции: 8 -> 16 -> 24.
+    fireRouteIntersection(lastRouteObserver());
+    expect(screen.getAllByRole('article')).toHaveLength(16);
+    fireRouteIntersection(lastRouteObserver());
+    expect(screen.getAllByRole('article')).toHaveLength(24);
+
+    setWindowScrollY(1500);
+
+    // Уход на предложение: главная НЕ размонтируется - прячется.
+    await userEvent.click(screen.getByRole('link', {name: 'Paris offer 1'}));
+    expect(await screen.findByRole('heading', {level: 1, name: 'Paris offer 1'})).toBeInTheDocument();
+    await flushRouteSwap();
+
+    // Тот же самый узел главной в документе, под display: none.
+    expect(document.querySelector('.cities')).toBe(citiesNodeBefore);
+    expect(document.querySelector('main.page__main')).toBe(mainNodeBefore);
+    expect(findHiddenAncestor(citiesNodeBefore)).not.toBeNull();
+
+    // Скрытая главная не подгружает: колбэк, вставший в очередь ДО
+    // снятия наблюдателя, игнорируется. Скрытое дерево выпадает из
+    // accessibility-дерева - карточки считаются прямо в DOM.
+    const hiddenObserver = lastRouteObserver();
+    fireRouteIntersection(hiddenObserver);
+    expect(hiddenObserver.isActive()).toBe(false);
+    expect(document.querySelectorAll('.places-grid .place-card')).toHaveLength(24);
+
+    // «Назад»: город, порции и прокрутка на месте, без отрисовки с нуля.
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await flushRouteSwap();
+
+    expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
+    expect(document.querySelector('.cities')).toBe(citiesNodeBefore);
+    expect(screen.getAllByRole('article')).toHaveLength(24);
+    expect(scrollToSpy).toHaveBeenCalledWith(0, 1500);
+
+    // Наблюдатель переподписан после возврата: следующая порция доступна.
+    const resumedObserver = lastRouteObserver();
+    expect(resumedObserver.isActive()).toBe(true);
+    fireRouteIntersection(resumedObserver);
+    expect(screen.getAllByRole('article')).toHaveLength(32);
+  });
+
+  it('the city survives hiding; the unapplied search text does not (M6)', async () => {
+    mock.onGet('/offers').reply(200, [...PARIS_OFFERS, ...AMSTERDAM_OFFERS]);
+    const amsterdamOffer = makeFullOffer(AMSTERDAM_OFFERS[0]);
+    mockFullOfferApi(amsterdamOffer);
+
+    const {router} = renderRoute('/');
+    await screen.findByRole('heading', {name: '32 places to stay in Paris'});
+
+    // Смена города и две порции Амстердама.
+    await userEvent.click(screen.getByRole('button', {name: 'Amsterdam'}));
+    expect(await screen.findByRole('heading', {name: '20 places to stay in Amsterdam'})).toBeInTheDocument();
+    fireRouteIntersection(lastRouteObserver());
+    expect(screen.getAllByRole('article')).toHaveLength(16);
+    setWindowScrollY(900);
+
+    // «Недонабранный» текст: таймер жив, q в URL ещё не писался.
+    await userEvent.type(screen.getByPlaceholderText('Search by title'), 'offer 1');
+
+    const citiesNodeBefore = document.querySelector('.cities');
+
+    await userEvent.click(screen.getByRole('link', {name: 'Amsterdam offer 1'}));
+    expect(await screen.findByRole('heading', {level: 1, name: 'Amsterdam offer 1'})).toBeInTheDocument();
+    await flushRouteSwap();
+
+    expect(findHiddenAncestor(citiesNodeBefore)).not.toBeNull();
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await flushRouteSwap();
+
+    expect(await screen.findByRole('heading', {name: '20 places to stay in Amsterdam'})).toBeInTheDocument();
+    expect(document.querySelector('.cities')).toBe(citiesNodeBefore);
+    expect(screen.getAllByRole('article')).toHaveLength(16);
+    expect(screen.getByPlaceholderText('Search by title')).toHaveValue('');
+    expect(scrollToSpy).toHaveBeenCalledWith(0, 900);
+  });
+
+  it('Back from a changed sort restores the previous listing with its portions and scroll (H7)', async () => {
+    mock.onGet('/offers').reply(200, PARIS_OFFERS);
+    const parisOffer = makeFullOffer(PARIS_OFFERS[0]);
+    mockFullOfferApi(parisOffer);
+
+    const {router} = renderRoute('/');
+    await screen.findByRole('heading', {name: '32 places to stay in Paris'});
+
+    // Три порции и прокрутка записи A ('/').
+    fireRouteIntersection(lastRouteObserver());
+    fireRouteIntersection(lastRouteObserver());
+    expect(screen.getAllByRole('article')).toHaveLength(24);
+    setWindowScrollY(1500);
+
+    // Push сортировки: новая запись истории C, список сброшен к первой
+    // порции - так и должно быть (сброс при смене сортировки).
+    await userEvent.click(screen.getByRole('button', {name: /Sort by/}));
+    await userEvent.click(screen.getByRole('option', {name: 'Price: low to high'}));
+    expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(8);
+
+    // Уход на предложение и возврат к записи сортировки: своя выдача.
+    await userEvent.click(screen.getByRole('link', {name: 'Paris offer 1'}));
+    expect(await screen.findByRole('heading', {level: 1, name: 'Paris offer 1'})).toBeInTheDocument();
+
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await flushRouteSwap();
+
+    expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(8);
+    expect(router.state.location.search).toContain('sort=price-asc');
+
+    // Ещё «назад» - на запись A: снимок восстанавливает три порции
+    // и прокрутку, сортировка возвращается к Popular.
+    await act(async () => {
+      await router.navigate(-1);
+    });
+    await flushRouteSwap();
+
+    expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(24);
+    expect(router.state.location.search).toBe('');
+    expect(document.querySelector('#sort-current')).toHaveTextContent('Popular');
+    expect(scrollToSpy).toHaveBeenCalledWith(0, 1500);
+  });
+
+  it('offline failure of the offer page recovers once the network returns (H11)', async () => {
+    // Офлайн ДО открытия предложения: GET падает сетевой ошибкой.
+    setRouteOnline(false);
+
+    const offer = makeFullOffer(PARIS_OFFERS[0]);
+    mock.onGet(`/offers/${offer.id}`).networkError();
+    mock.onGet(`/offers/${offer.id}/nearby`).reply(200, []);
+    mock.onGet(`/comments/${offer.id}`).reply(200, []);
+
+    renderRoute(`/offer/${offer.id}`);
+
+    // Экран ошибки и доступная плашка над шапкой; автоповторы
+    // не «жгутся» без сети.
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.getByText('Нет соединения')).toBeInTheDocument();
+
+    // Сеть ожила: ровно один повторный цикл без ручного «Повторить».
+    mock.resetHandlers();
+    mockFullOfferApi(offer);
+
+    setRouteOnline(true);
+
+    expect(await screen.findByRole('heading', {level: 1, name: offer.title})).toBeInTheDocument();
+    expect(screen.queryByText('Нет соединения')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the offline banner at the route level and hides it back online (H11)', async () => {
+    mock.onGet('/offers').reply(200, PARIS_OFFERS);
+    renderRoute('/');
+
+    await screen.findByRole('heading', {name: '32 places to stay in Paris'});
+
+    expect(screen.queryByText('Нет соединения')).not.toBeInTheDocument();
+
+    setRouteOnline(false);
+    expect(screen.getByText('Нет соединения')).toBeInTheDocument();
+
+    setRouteOnline(true);
+    expect(screen.queryByText('Нет соединения')).not.toBeInTheDocument();
   });
 });

@@ -1,14 +1,17 @@
-import {Navigate, useParams} from 'react-router';
-import {useEffect, useRef, useState} from 'react';
+import {Navigate, useLocation, useNavigationType, useParams} from 'react-router';
+import {NavigationType} from 'react-router';
+import {useSearchParams} from 'react-router';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {addTransitionType, startTransition} from 'react';
 import type {ReactNode} from 'react';
 import type {RouteObject} from 'react-router';
 import {FavoritesPage, selectVisibleFavoriteOffers} from '@/pages/favorites';
 import {LoginPage} from '@/pages/login';
-import {MainPage} from '@/pages/main';
+import {MainPage, parseSortValue} from '@/pages/main';
 import {NotFoundPage} from '@/pages/not-found';
 import {OfferPage} from '@/pages/offer';
 import {AppLayout} from '@/app/ui/app-layout';
+import {readMainSnapshot, saveMainViewDetails, type MainHistorySnapshot} from '@/app/ui/main-history';
 import {useOfferLoader} from '@/hooks/use-offer-loader/use-offer-loader';
 import {useOptimisticFavoriteIntents} from '@/hooks/use-optimistic-favorite/use-optimistic-favorite';
 import {selectOffersByCity} from '@/app/store/catalog-selectors';
@@ -38,6 +41,15 @@ import {CITIES, CITY_NAMES, DEFAULT_CITY_NAME} from '@/shared/config/cities';
 // грузится через useOfferLoader (H2): статусы, отмена, автоповтор и
 // экран 404 по несуществующему id. Приватность и обратный guard - по
 // настоящему состоянию сессии из Redux.
+//
+// M6 (этап 9): главная НЕ принадлежит таблице маршрутов - каркас держит
+// её отдельным стабильным слотом под <Activity>, поэтому при уходе на
+// предложение она не размонтируется, а скрывается. Совпадение `/` нужно
+// роутеру (ключи записей истории, ScrollRestoration), поэтому маршрут-слот
+// отрисовывает пустое дерево: экраном главную рисует слот каркаса.
+// Пока главная скрыта, её контекст маршрутизатора заморожен (каркас,
+// app-layout.tsx): URL предложения не подменяет её sort/q, и дерево
+// не перерисовывается на чужих переходах.
 
 const LOGIN_PATH = '/login';
 const MAIN_PATH = '/';
@@ -71,6 +83,13 @@ function GuestRoute({children}: {children: ReactNode}) {
   const auth = useAppSelector(selectAuthInfo);
 
   return auth !== null ? <Navigate to={MAIN_PATH} replace /> : children;
+}
+
+// Маршрут-слот главной (M6): совпадение `/` нужно роутеру, но экраном
+// главной управляет каркас - смонтированное дерево живёт в его стабильном
+// слоте и переживает переходы на предложение, вход и избранное.
+function MainSlotRoute() {
+  return null;
 }
 
 // Адаптер страницы предложения (H2): читает `:id` из адреса и грузит
@@ -122,9 +141,39 @@ function OfferRoute() {
   );
 }
 
+// Снимок применяется только к своей выдаче: сортировка и поиск записи
+// уже восстановлены из URL и обязаны совпасть с снимком - иначе это
+// память чужого состояния, и восстановление начнётся с первой порции.
+function matchSnapshotToView(
+  snapshot: MainHistorySnapshot | undefined,
+  sort: string,
+  query: string,
+): MainHistorySnapshot | undefined {
+  if (snapshot === undefined) {
+    return undefined;
+  }
+
+  return snapshot.sort === sort && snapshot.query === query ? snapshot : undefined;
+}
+
 // Направление анимации смены города (M3): вперёд или назад по порядку
 // вкладок. Один и тот же город - no-op (подписка это проверяет раньше).
 type CityTransitionType = 'city-forward' | 'city-back';
+
+// Параметры монтирования дерева MainPage (MainRoute): ключ записи истории
+// и восстановленные город/порции/прокрутка (есть - только у монтирования
+// по решению POP-возврата). Смена любого из них перемонтирует страницу с
+// новыми initial-значениями.
+interface MainViewEntry {
+  locationKey: string;
+  // Счётчик восстановлений: монтирование со снимком обязано сменить key,
+  // даже если прежнее дерево монтировалось на ту же запись, - его текущее
+  // состояние принадлежит уже другой выдаче.
+  restoreSerial: number;
+  cityName?: string;
+  portionsCount?: number;
+  scrollY?: number;
+}
 
 function getCityTransitionType(previousCityName: string, nextCityName: string): CityTransitionType {
   return CITY_NAMES.indexOf(nextCityName) > CITY_NAMES.indexOf(previousCityName)
@@ -137,22 +186,111 @@ function getCityTransitionType(previousCityName: string, nextCityName: string): 
 // сразу), а содержимое переводится на новый город переходным обновлением:
 // подписка читает свежий снапшот store, помечает переход типом
 // city-forward / city-back и обновляет отображаемую проекцию внутри
-// startTransition. Список отображаемого города выбирается из тех же
-// данных Redux - без дублирования.
+// startTransition. Список отображаемого города выбирается мемоизированным
+// селектором каталога - без дублирования.
 //
 // Этап 7: каталог приходит с сервера. Пока он не загружен - спиннер;
 // когда сервер недоступен и данных нет - экран ошибки с «Try again».
 // Уже показанный список не сменяется спиннером при фоновой перезагрузке
 // (например, после входа): данные на экране честнее пустого мигания.
+//
+// H7 + M6: смонтированное дерево главной принадлежит ОДНОЙ записи
+// истории (trackedEntryKey). Обычные переходы меняют URL - список
+// следует адресу, порции сбрасывает usePagedList по resetKey. POP на
+// запись, которой дерево не держит (возврат «назад», старт приложения
+// со страницы предложения), решается здесь до первого коммита списка:
+// снимок записи восстанавливает город, порции и прокрутку; записям без
+// снимка список стартует с первой порции. POP на СВОЮ запись ничего не
+// трогает: дерево главной пережило уход скрытым (M6), порции и поиск
+// на месте, прокрутку возвращает каркас.
 function MainRoute() {
   const store = useAppStore();
   const dispatch = useAppDispatch();
+  const location = useLocation();
+  const navigationType = useNavigationType();
+  const [searchParams] = useSearchParams();
   const selectedCityName = useAppSelector(selectCityName);
   const catalogStatus = useAppSelector(selectCatalogStatus);
 
+  const sortValue = parseSortValue(searchParams.get('sort'));
+  const query = searchParams.get('q') ?? '';
+
+  // Запись истории, чьё представление держит смонтированное дерево. Это
+  // состояние (а не ref): решение POP-возврата читается в рендере, а
+  // обычные переходы назначают новую запись рендер-фазой - паттерн
+  // «adjusting state during render», без каскадных эффектов.
+  const [trackedEntryKey, setTrackedEntryKey] = useState(location.key);
+
+  // Параметры монтирования дерева MainPage: ключ записи и восстановленные
+  // город/порции/прокрутка (есть - только у восстановленного монтирования).
+  const [viewEntry, setViewEntry] = useState<MainViewEntry>(() => ({
+    locationKey: location.key,
+    restoreSerial: 0,
+  }));
+
+  // Отображаемый город (M3) стартует выбранным в Redux.
   const [displayedCityName, setDisplayedCityName] = useState(selectedCityName);
   const displayedCityNameRef = useRef(displayedCityName);
 
+  // POP на запись, которой дерево не держит: решение восстановления
+  // принимается при рендере (паттерн «adjusting state during render») -
+  // первый же коммит списка принадлежит восстанавливаемой выдаче. POP на
+  // СВОЮ запись ничего не решает: дерево пережило уход скрытым (M6).
+  if (trackedEntryKey !== location.key) {
+    if (navigationType === NavigationType.Pop) {
+      // Снимок записи - только своей выдачи (sort/q из URL совпадают).
+      const restoredSnapshot = matchSnapshotToView(
+        readMainSnapshot(location.key),
+        sortValue,
+        query,
+      );
+
+      // Восстановление со снимком монтирует дерево ЗАНОВО: serial в key
+      // гарантирует перемонтирование даже тогда, когда прежнее дерево
+      // монтировалось на ту же запись (его состояние - уже чужой выдачи).
+      const nextEntry: MainViewEntry = {
+        locationKey: location.key,
+        restoreSerial:
+          restoredSnapshot === undefined ? viewEntry.restoreSerial : viewEntry.restoreSerial + 1,
+        cityName: restoredSnapshot?.cityName,
+        portionsCount: restoredSnapshot?.portionsCount,
+        scrollY: restoredSnapshot?.scrollY,
+      };
+
+      if (
+        nextEntry.locationKey !== viewEntry.locationKey ||
+        nextEntry.restoreSerial !== viewEntry.restoreSerial ||
+        nextEntry.cityName !== viewEntry.cityName ||
+        nextEntry.portionsCount !== viewEntry.portionsCount ||
+        nextEntry.scrollY !== viewEntry.scrollY
+      ) {
+        setViewEntry(nextEntry);
+      }
+
+      // Город восстановленной записи - в отображаемое состояние синхронно:
+      // список первой отрисовки уже принадлежит восстанавливаемой выдаче.
+      if (nextEntry.cityName !== undefined && displayedCityName !== nextEntry.cityName) {
+        setDisplayedCityName(nextEntry.cityName);
+      }
+    }
+
+    // Обычный переход: дерево главной вслед за адресом держит новую запись.
+    setTrackedEntryKey(location.key);
+  }
+
+  // Город восстановленной записи - в Redux синхронно, до отрисовки:
+  // вкладка и состояние согласованы с первого кадра возврата. Ref
+  // обновляется здесь же - подписка анимации (M3) не должна принять
+  // восстановление за смену города пользователем.
+  useLayoutEffect(() => {
+    if (viewEntry.cityName !== undefined) {
+      displayedCityNameRef.current = viewEntry.cityName;
+      dispatch(changeCity(viewEntry.cityName));
+    }
+  }, [dispatch, viewEntry.cityName]);
+
+  // Анимация смены города (M3): срочное обновление вкладки, переходное -
+  // содержимого с типом направления по порядку городов.
   useEffect(() => {
     function handleStoreChange() {
       const nextCityName = selectCityName(store.getState());
@@ -201,10 +339,21 @@ function MainRoute() {
 
   return (
     <MainPage
+      // Ключ записи: перемонтировать страницу нужно только решению
+      // восстановления - обычные переходы переиспользуют дерево (M6).
+      // Ключ монтирования: обычные переходы его не меняют (дерево
+      // переиспользуется, M6), а решение восстановления - меняет
+      // счётчиком, чтобы initial-порции и прокрутка применились заново.
+      key={`${viewEntry.locationKey}:${String(viewEntry.restoreSerial)}`}
       cityNames={CITY_NAMES}
       selectedCityName={selectedCityName}
       displayedCity={displayedCity}
       offers={cityOffers}
+      restoredPortions={viewEntry.portionsCount}
+      restoredScrollY={viewEntry.scrollY}
+      // Стабильная функция модуля: снимок представления пишет страница
+      // после каждого своего коммита, каркас хранит его по ключу записи.
+      onMainViewChange={saveMainViewDetails}
       onCityChange={(cityName) => {
         dispatch(changeCity(cityName));
       }}
@@ -254,16 +403,18 @@ function FavoritesRoute() {
 
 // Рабочая таблица маршрутов: `getAppRoutes()` вызывается при создании
 // роутера (браузерного или тестового), поэтому данные и guard-ы читаются
-// в момент создания, а не на этапе импорта модуля.
+// в момент создания, а не на этапе импорта модуля. Главная передаётся
+// каркасу стабильным элементом (M6): её монтирует и прячет сам каркас,
+// а маршрут `/` в таблице остаётся пустым слотом.
 export function getAppRoutes(): RouteObject[] {
   return [
     {
-      element: <AppLayout />,
+      element: <AppLayout mainSlot={<MainRoute />} />,
       children: [
         {
           path: '/',
           caseSensitive: true,
-          element: <MainRoute />,
+          element: <MainSlotRoute />,
         },
         {
           path: '/login',

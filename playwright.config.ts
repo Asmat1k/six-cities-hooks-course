@@ -45,6 +45,15 @@ export default defineConfig({
         // chromium-headless-shell: в этой среде headless-shell падает
         // (GPU/ICU), а полноценный билд запускается стабильно.
         channel: 'chromium',
+        // Опциональный обход системного прокси: на машинах, где macOS
+        // прокси (scutil) не достает до сервера курса, Chrome получает
+        // ERR_ABORTED, тогда как Node/curl идут напрямую. Включается
+        // локально: PW_NO_PROXY=1 npm run test:e2e. Без переменной
+        // поведение не меняется - браузер наследует системные настройки,
+        // как и раньше (средам с обязательным прокси флаг не навредит).
+        launchOptions: process.env.PW_NO_PROXY
+          ? {args: ['--no-proxy-server']}
+          : {},
       },
     },
   ],
