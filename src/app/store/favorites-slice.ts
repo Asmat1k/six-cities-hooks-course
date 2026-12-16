@@ -1,7 +1,7 @@
 import {createAsyncThunk, createSlice} from '@reduxjs/toolkit';
 import type {AxiosInstance} from 'axios';
 import type {OfferPreview} from '@/entities/offer';
-import {extractApiErrorMessage} from '@/shared/api/api-errors';
+import {extractApiErrorMessage, getApiErrorStatus} from '@/shared/api/api-errors';
 import {fetchOffers} from './catalog-slice';
 import type {AppStoreState} from './root-state';
 
@@ -52,6 +52,19 @@ export interface FavoriteToggleResult {
   isFavorite: boolean;
 }
 
+// Идемпотентные ответы сервера (H9): 409 на добавление уже добавленного
+// и 404 на удаление уже удалённого означают, что желаемое состояние уже
+// достигнуто. Это не ошибка: подтверждаем его без отката иконки/счётчика.
+function isAlreadyInRequestedState(status: boolean, error: unknown): boolean {
+  const responseStatus = getApiErrorStatus(error);
+
+  if (responseStatus === null) {
+    return false;
+  }
+
+  return (status && responseStatus === 409) || (!status && responseStatus === 404);
+}
+
 // Переключение на сервере: status 1 - добавить, 0 - удалить. Сервер
 // отвечает обновлённым предложением - его флаг и есть подтверждение.
 export const toggleFavorite = createAsyncThunk<
@@ -64,6 +77,10 @@ export const toggleFavorite = createAsyncThunk<
 
     return {offerId, isFavorite: data.isFavorite};
   } catch (error) {
+    if (isAlreadyInRequestedState(status, error)) {
+      return {offerId, isFavorite: status};
+    }
+
     return rejectWithValue({message: extractApiErrorMessage(error)});
   }
 });

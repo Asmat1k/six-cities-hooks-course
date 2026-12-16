@@ -1,27 +1,20 @@
 import {createSelector} from '@reduxjs/toolkit';
 import type {OfferPreview} from '@/entities/offer';
-import type {FavoriteIntents} from '@/hooks/use-optimistic-favorite/use-optimistic-favorite';
 
 // Модель избранного (этап 9, Д18): видимый список и группы по городам -
-// createSelector. Видимость строится по тому же оптимистичному
-// представлению, что и счётчик шапки: подтверждённое множество id из
-// Redux ± активные намерения (H9) - удалённая карточка исчезает сразу,
-// не дожидаясь подтверждения.
+// createSelector. Видимость строится по подтверждённому множеству id из
+// Redux (H9/M5): useOptimistic отвечает только за иконку кнопки, а список
+// /favorites обновляется после подтверждения POST.
 
 export const selectVisibleFavoriteOffers = createSelector(
   [
     (offers: readonly OfferPreview[]) => offers,
     (_offers: readonly OfferPreview[], favoriteIds: readonly string[]) => favoriteIds,
-    (
-      _offers: readonly OfferPreview[],
-      _favoriteIds: readonly string[],
-      intents: FavoriteIntents,
-    ) => intents,
   ],
-  (offers, favoriteIds, intents) => {
+  (offers, favoriteIds) => {
     const confirmed = new Set(favoriteIds);
 
-    return offers.filter((offer) => intents[offer.id] ?? confirmed.has(offer.id));
+    return offers.filter((offer) => confirmed.has(offer.id));
   },
 );
 

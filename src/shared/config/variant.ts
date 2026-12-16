@@ -1,9 +1,11 @@
-// Параметры учебного варианта 3 из таблицы в docs/README.md:
-//   delay поиска (H1) - 500 мс, префикс ключей localStorage (H6) - sc-charlie,
-//   retries автоповтора предложения (H2) - 3, pageSize порции списка (H7) - 8.
-// Значения обязательны: использовать нужно именно их, а не «из примера».
+// Параметры хуков из таблицы в docs/README.md (раздел «Параметры»):
+//   delay поиска (H1) - 400 мс, префикс ключей localStorage (H6, H10) - six-cities,
+//   retries автоповтора предложения (H2) - 2, pageSize порции списка (H7) - 6.
+// Значения одинаковы для всех и обязательны: использовать нужно именно их,
+// а не «из примера». Старый префикс нужен только для миграции ключей.
 
-export const SEARCH_DEBOUNCE_MS = 500;
-export const STORAGE_PREFIX = 'sc-charlie';
-export const OFFER_RETRY_LIMIT = 3;
-export const OFFERS_PAGE_SIZE = 8;
+export const SEARCH_DEBOUNCE_MS = 400;
+export const STORAGE_PREFIX = 'six-cities';
+export const LEGACY_STORAGE_PREFIX = 'sc-charlie';
+export const OFFER_RETRY_LIMIT = 2;
+export const OFFERS_PAGE_SIZE = 6;

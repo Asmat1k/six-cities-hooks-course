@@ -27,6 +27,24 @@ export function isNetworkError(error: unknown): boolean {
   return isAxiosError(error) && error.response === undefined && !isCanceledError(error);
 }
 
+// Ответ 5xx - сбой на стороне сервера: для H2 такой запрос тоже можно
+// повторить автоматически. 4xx (404, 400, 401, 409) сюда не входят.
+export function isServerError(error: unknown): boolean {
+  if (!hasApiResponse(error) || isCanceledError(error)) {
+    return false;
+  }
+
+  const status = error.response.status;
+
+  return status >= 500 && status <= 599;
+}
+
+// Узкая проверка для автоповтора H2: сетевой сбой (нет ответа, таймаут)
+// или 5xx. Глобальная классификация ошибок не меняется.
+export function isRetriableOfferError(error: unknown): boolean {
+  return isNetworkError(error) || isServerError(error);
+}
+
 export const API_SERVER_UNAVAILABLE_MESSAGE =
   'We could not load the data. Check your connection and try again in a minute.';
 

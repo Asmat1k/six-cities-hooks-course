@@ -12,8 +12,8 @@ import {
 // H8. `useReviewForm(offerId, submitReview)` - форма отзыва как конечный
 // автомат на useReducer (editing -> submitting -> success | error), где
 // черновик {rating, text} живёт в localStorage через наш usePersistentState
-// (H6) под ключом `<prefix>-draft-<offerId>` (параметр варианта 3:
-// префикс sc-charlie). После успешной отправки черновик удаляется, при
+// (H6) под ключом `<prefix>-draft-<offerId>` (префикс six-cities; старый
+// sc-charlie-draft-<offerId> мигрирует при чтении). После успешной отправки черновик удаляется, при
 // ошибке - сохраняется, данные не теряются.
 //
 // Отправка: по умолчанию - заглушка с задержкой (setTimeout + промис, без

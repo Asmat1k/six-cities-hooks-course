@@ -332,6 +332,45 @@ describe('routes: signed-in mode (token + GET /login 200)', () => {
     expect(favoritePosts[0].url).toContain('/favorite/2/0');
   });
 
+  // M5 (docs/TASKS.md:261,267): видимый список /favorites строится по
+  // подтверждённому множеству Redux (selectVisibleFavoriteOffers), а не по
+  // намерению. На задержанном удалении это и отличает новую семантику от
+  // прежнего «карточка исчезает до ответа»: иконка гаснет сразу, карточка -
+  // только после fulfilled.
+  it('keeps the favorite card in the visible list until a delayed remove confirms (M5)', async () => {
+    const favorites = getFavoriteOffers();
+
+    mock.onGet('/favorite').reply(200, favorites);
+
+    let resolveRemove: (value: [number, unknown]) => void = () => undefined;
+    mock.onPost('/favorite/2/0').reply(
+      () => new Promise((resolve) => {
+        resolveRemove = resolve;
+      }),
+    );
+
+    renderRoute('/favorites');
+
+    expect(await screen.findByRole('heading', {level: 1, name: 'Saved listing'})).toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(2);
+
+    await userEvent.click(screen.getAllByRole('button', {name: 'Remove from favorites'})[0]);
+
+    // Иконка (намерение) уже погасла, а карточка и счётчик - ещё подтверждённые.
+    expect(screen.getByRole('button', {name: 'Add to favorites'})).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByRole('link', {name: 'Wood and stone place'})).toBeInTheDocument();
+    expect(screen.getByLabelText('В избранном: 2')).toBeInTheDocument();
+
+    // Подтверждение сервера - карточка уходит из списка, счётчик догоняет.
+    resolveRemove([200, {...favorites[0], isFavorite: false}]);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('link', {name: 'Wood and stone place'})).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByLabelText('В избранном: 1')).toBeInTheDocument();
+  });
+
   it('shows Nothing yet saved for the empty favorites list', async () => {
     mock.onGet('/favorite').reply(200, []);
     renderRoute('/favorites');
@@ -550,16 +589,16 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     const {router} = renderRoute('/');
     expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
 
-    // Первая порция (вариант 3: 8 карточек), детектор в DOM.
-    expect(screen.getAllByRole('article')).toHaveLength(8);
+    // Первая порция (pageSize: 6 карточек), детектор в DOM.
+    expect(screen.getAllByRole('article')).toHaveLength(6);
     const citiesNodeBefore = document.querySelector('.cities');
     const mainNodeBefore = document.querySelector('main.page__main');
 
-    // Докручиваем до третьей порции: 8 -> 16 -> 24.
+    // Докручиваем до третьей порции: 6 -> 12 -> 18.
     fireRouteIntersection(lastRouteObserver());
-    expect(screen.getAllByRole('article')).toHaveLength(16);
+    expect(screen.getAllByRole('article')).toHaveLength(12);
     fireRouteIntersection(lastRouteObserver());
-    expect(screen.getAllByRole('article')).toHaveLength(24);
+    expect(screen.getAllByRole('article')).toHaveLength(18);
 
     setWindowScrollY(1500);
 
@@ -579,7 +618,7 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     const hiddenObserver = lastRouteObserver();
     fireRouteIntersection(hiddenObserver);
     expect(hiddenObserver.isActive()).toBe(false);
-    expect(document.querySelectorAll('.places-grid .place-card')).toHaveLength(24);
+    expect(document.querySelectorAll('.places-grid .place-card')).toHaveLength(18);
 
     // «Назад»: город, порции и прокрутка на месте, без отрисовки с нуля.
     await act(async () => {
@@ -589,14 +628,14 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
 
     expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
     expect(document.querySelector('.cities')).toBe(citiesNodeBefore);
-    expect(screen.getAllByRole('article')).toHaveLength(24);
+    expect(screen.getAllByRole('article')).toHaveLength(18);
     expect(scrollToSpy).toHaveBeenCalledWith(0, 1500);
 
     // Наблюдатель переподписан после возврата: следующая порция доступна.
     const resumedObserver = lastRouteObserver();
     expect(resumedObserver.isActive()).toBe(true);
     fireRouteIntersection(resumedObserver);
-    expect(screen.getAllByRole('article')).toHaveLength(32);
+    expect(screen.getAllByRole('article')).toHaveLength(24);
   });
 
   it('the city survives hiding; the unapplied search text does not (M6)', async () => {
@@ -611,7 +650,7 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     await userEvent.click(screen.getByRole('button', {name: 'Amsterdam'}));
     expect(await screen.findByRole('heading', {name: '20 places to stay in Amsterdam'})).toBeInTheDocument();
     fireRouteIntersection(lastRouteObserver());
-    expect(screen.getAllByRole('article')).toHaveLength(16);
+    expect(screen.getAllByRole('article')).toHaveLength(12);
     setWindowScrollY(900);
 
     // «Недонабранный» текст: таймер жив, q в URL ещё не писался.
@@ -632,7 +671,7 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
 
     expect(await screen.findByRole('heading', {name: '20 places to stay in Amsterdam'})).toBeInTheDocument();
     expect(document.querySelector('.cities')).toBe(citiesNodeBefore);
-    expect(screen.getAllByRole('article')).toHaveLength(16);
+    expect(screen.getAllByRole('article')).toHaveLength(12);
     expect(screen.getByPlaceholderText('Search by title')).toHaveValue('');
     expect(scrollToSpy).toHaveBeenCalledWith(0, 900);
   });
@@ -648,7 +687,7 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     // Три порции и прокрутка записи A ('/').
     fireRouteIntersection(lastRouteObserver());
     fireRouteIntersection(lastRouteObserver());
-    expect(screen.getAllByRole('article')).toHaveLength(24);
+    expect(screen.getAllByRole('article')).toHaveLength(18);
     setWindowScrollY(1500);
 
     // Push сортировки: новая запись истории C, список сброшен к первой
@@ -656,7 +695,7 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     await userEvent.click(screen.getByRole('button', {name: /Sort by/}));
     await userEvent.click(screen.getByRole('option', {name: 'Price: low to high'}));
     expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
-    expect(screen.getAllByRole('article')).toHaveLength(8);
+    expect(screen.getAllByRole('article')).toHaveLength(6);
 
     // Уход на предложение и возврат к записи сортировки: своя выдача.
     await userEvent.click(screen.getByRole('link', {name: 'Paris offer 1'}));
@@ -668,7 +707,7 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     await flushRouteSwap();
 
     expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
-    expect(screen.getAllByRole('article')).toHaveLength(8);
+    expect(screen.getAllByRole('article')).toHaveLength(6);
     expect(router.state.location.search).toContain('sort=price-asc');
 
     // Ещё «назад» - на запись A: снимок восстанавливает три порции
@@ -679,7 +718,7 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     await flushRouteSwap();
 
     expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
-    expect(screen.getAllByRole('article')).toHaveLength(24);
+    expect(screen.getAllByRole('article')).toHaveLength(18);
     expect(router.state.location.search).toBe('');
     expect(document.querySelector('#sort-current')).toHaveTextContent('Popular');
     expect(scrollToSpy).toHaveBeenCalledWith(0, 1500);

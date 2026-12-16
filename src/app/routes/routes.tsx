@@ -13,7 +13,6 @@ import {OfferPage} from '@/pages/offer';
 import {AppLayout} from '@/app/ui/app-layout';
 import {readMainSnapshot, saveMainViewDetails, type MainHistorySnapshot} from '@/app/ui/main-history';
 import {useOfferLoader} from '@/hooks/use-offer-loader/use-offer-loader';
-import {useOptimisticFavoriteIntents} from '@/hooks/use-optimistic-favorite/use-optimistic-favorite';
 import {selectOffersByCity} from '@/app/store/catalog-selectors';
 import {PageLoader, RequestError} from '@/shared/ui/page-states/page-states';
 import {
@@ -363,20 +362,20 @@ function MainRoute() {
 
 // Избранное: данные всегда с сервера отдельным запросом (GET /favorite),
 // поэтому грузит сам маршрут, а не страница. Видимый список строится по
-// оптимистичному представлению (как счётчик шапки): удалённая карточка
-// исчезает сразу, не дожидаясь подтверждения. Приватность - PrivateRoute.
+// подтверждённому состоянию Redux (H9/M5): иконка на карточке
+// оптимистична, а карточка исчезает после подтверждения POST. Приватность -
+// PrivateRoute.
 function FavoritesRoute() {
   const dispatch = useAppDispatch();
   const favoriteIds = useAppSelector(selectFavoriteIds);
   const list = useAppSelector(selectFavoritesList);
   const status = useAppSelector(selectFavoritesStatus);
-  const intents = useOptimisticFavoriteIntents();
 
   useEffect(() => {
     void dispatch(fetchFavorites());
   }, [dispatch]);
 
-  const visibleOffers = selectVisibleFavoriteOffers(list, favoriteIds, intents);
+  const visibleOffers = selectVisibleFavoriteOffers(list, favoriteIds);
 
   if (status === 'idle' || status === 'loading') {
     return (

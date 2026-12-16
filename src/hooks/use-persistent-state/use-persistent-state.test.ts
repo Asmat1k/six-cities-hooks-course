@@ -1,6 +1,10 @@
 import {act, renderHook} from '@testing-library/react';
+import {createElement} from 'react';
+import type {ReactNode} from 'react';
+import {StrictMode} from 'react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {usePersistentState} from './use-persistent-state';
+import {LEGACY_STORAGE_PREFIX, STORAGE_PREFIX} from '@/shared/config/variant';
 
 // Тесты H6: восстановление из localStorage, запись, битый JSON, данные не
 // той формы (validate), ошибка setItem, синхронизация через событие storage
@@ -186,5 +190,69 @@ describe('usePersistentState', () => {
       JSON.stringify({rating: 5, text: 'written for B'}),
     );
     expect(window.localStorage.getItem(KEY_A)).toBeNull();
+  });
+});
+
+// H6/H8 миграция: старые ключи sc-charlie-* переносятся в six-cities-*.
+// Чтение - чистое (getSnapshot не пишет), перенос - в useEffect после commit.
+// При регрессии, найденной ревьюером (#24), миграция писала в хранилище
+// во время рендера и при переполненной квоте валидный legacy-черновик
+// терялся: форма показывала пустоту. Ниже - регрессия на этот случай.
+describe('usePersistentState - legacy sc-charlie migration (H6/H8)', () => {
+  const NEW_KEY = `${STORAGE_PREFIX}-draft-m`;
+  const LEGACY_KEY = `${LEGACY_STORAGE_PREFIX}-draft-m`;
+  const LEGACY_DRAFT = JSON.stringify({rating: 5, text: 'Perfect stay'});
+
+  function StrictModeWrapper({children}: {children: ReactNode}) {
+    return createElement(StrictMode, null, children);
+  }
+
+  it('restores a legacy draft after commit into the new key and clears legacy', () => {
+    window.localStorage.setItem(LEGACY_KEY, LEGACY_DRAFT);
+
+    const {result} = renderHook(
+      () => usePersistentState<Draft>(NEW_KEY, EMPTY_DRAFT, isDraft),
+      {wrapper: StrictModeWrapper},
+    );
+
+    expect(result.current[0]).toEqual({rating: 5, text: 'Perfect stay'});
+    expect(window.localStorage.getItem(NEW_KEY)).toBe(LEGACY_DRAFT);
+    expect(window.localStorage.getItem(LEGACY_KEY)).toBeNull();
+  });
+
+  it('prefers a valid canonical new key over a legacy draft', () => {
+    window.localStorage.setItem(NEW_KEY, JSON.stringify({rating: 2, text: 'canonical'}));
+    window.localStorage.setItem(LEGACY_KEY, LEGACY_DRAFT);
+
+    const {result} = renderHook(
+      () => usePersistentState<Draft>(NEW_KEY, EMPTY_DRAFT, isDraft),
+      {wrapper: StrictModeWrapper},
+    );
+
+    expect(result.current[0]).toEqual({rating: 2, text: 'canonical'});
+    expect(window.localStorage.getItem(LEGACY_KEY)).toBeNull();
+  });
+
+  it('keeps the legacy draft visible and intact under StrictMode when setItem throws', () => {
+    window.localStorage.setItem(LEGACY_KEY, LEGACY_DRAFT);
+
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('exceeded', 'QuotaExceededError');
+    });
+
+    const {result} = renderHook(
+      () => usePersistentState<Draft>(NEW_KEY, EMPTY_DRAFT, isDraft),
+      {wrapper: StrictModeWrapper},
+    );
+
+    // Чистое чтение отдаёт валидный legacy-ключ: форма показывает черновик,
+    // даже когда запись миграции невозможна (квота).
+    expect(result.current[0]).toEqual({rating: 5, text: 'Perfect stay'});
+
+    setItemSpy.mockRestore();
+
+    // Неудачный перенос не стирает legacy и не создаёт частичный новый ключ.
+    expect(window.localStorage.getItem(LEGACY_KEY)).toBe(LEGACY_DRAFT);
+    expect(window.localStorage.getItem(NEW_KEY)).toBeNull();
   });
 });

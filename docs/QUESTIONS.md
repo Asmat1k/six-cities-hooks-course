@@ -6,13 +6,15 @@
 2. Под каждым вопросом напишите ответ **до запуска кода** - своими словами, в блоке «Мой ответ».
 3. Запустите код (в песочнице или во временном компоненте) и допишите «Проверка»: совпало или нет. Если не совпало - **не стирайте** исходный ответ, а объясните, где ошиблись.
 
-Если не указано иное, код выполняется в React 18+ **без** `StrictMode`.
+Если не указано иное, код выполняется в React 19.3 **без** `StrictMode` и **без** React Compiler. В коротких фрагментах опущены импорты и объявления из проекта (`Props`, `dispatch`, `offers` и т. п.).
 
 ---
 
 ## 1. Порядок рендера и эффектов
 
 ```tsx
+import { useEffect, useState } from 'react';
+
 function Child() {
   console.log('Child render');
   useEffect(() => {
@@ -40,6 +42,7 @@ function Parent() {
 
 а) Что выведется при первом монтировании?
 б) Что выведется после одного клика по кнопке?
+в) Что выведется, когда `Parent` размонтируется? Порядок cleanup такой же, как в пункте б?
 
 **Мой ответ:**
 
@@ -120,8 +123,8 @@ function OffersList({ city }: { city: string }) {
 }
 ```
 
-а) Сколько раз сработает эффект, если родитель перерисуется 3 раза с тем же `city`?
-б) Почему?
+а) Компонент смонтировался, потом родитель перерисовался ещё 3 раза с тем же `city`. Сколько всего раз сработает эффект?
+б) Почему? Что скажет линтер (`react-hooks/exhaustive-deps`)?
 в) Три способа это исправить. Какой выберете вы и почему?
 
 **Мой ответ:**
@@ -145,7 +148,8 @@ function Counter() {
 ```
 
 а) Что будет на кнопке после 3 кликов? Сколько раз выведется `render`?
-б) Для каких задач в вашем проекте вы использовали `useRef` и почему не `useState`?
+б) Что скажет линтер `eslint-plugin-react-hooks` 7 на этот код и почему?
+в) Для каких задач в вашем проекте вы использовали `useRef` и почему не `useState`?
 
 **Мой ответ:**
 
@@ -194,6 +198,7 @@ function Counter() {
 
 ```tsx
 function OfferCard({ offer, isAuth }: Props) {
+  const dispatch = useAppDispatch();
   if (!isAuth) {
     return <Card offer={offer} />;
   }
@@ -202,7 +207,7 @@ function OfferCard({ offer, isAuth }: Props) {
 }
 ```
 
-а) Что пойдёт не так, когда пользователь залогинится?
+а) Что скажет линтер? Что случится в работе приложения, когда пользователь залогинится?
 б) Почему React требует вызывать хуки в одном и том же порядке? Что он хранит между рендерами?
 
 **Мой ответ:**
@@ -235,7 +240,7 @@ function Main() {
 }
 ```
 
-`OffersList` - обычный компонент, без `memo`. Перерисуется ли он при смене `hoveredId`? Есть ли польза от `useCallback` здесь? Что нужно, чтобы польза появилась?
+`OffersList` - обычный компонент, без `memo`, React Compiler не включён. Перерисуется ли он при смене `hoveredId`? Есть ли польза от `useCallback` здесь? Что нужно, чтобы польза появилась? Что изменится, если включить React Compiler?
 
 **Мой ответ:**
 
@@ -275,6 +280,7 @@ const status = useSyncExternalStore(subscribe, getSnapshot);
 а) Какой action будет отправлен в стор?
 б) Как в редьюсере или в хуке отличить отмену от настоящей ошибки сервера?
 в) Что увидит пользователь, если этого не различать?
+г) Отменится ли сам HTTP-запрос? От чего это зависит?
 
 **Мой ответ:**
 
@@ -294,7 +300,7 @@ const status = useSyncExternalStore(subscribe, getSnapshot);
 
 ## 15. Событие `storage`
 
-Вы записали значение в `localStorage` во вкладке А. Придёт ли событие `storage` во вкладку А? Во вкладку Б с тем же сайтом? А во вкладку с другим сайтом? Как это влияет на ваш `usePersistentState`?
+Вы записали значение в `localStorage` во вкладке А. Придёт ли событие `storage` во вкладку А? Во вкладку Б того же origin (протокол + домен + порт)? А во вкладку другого origin, например `b.example.com` вместо `a.example.com`? Как это влияет на ваш `usePersistentState`?
 
 **Мой ответ:**
 
@@ -340,8 +346,9 @@ function useLogHover(offerId: string | null, city: string) {
 const [error, submitAction, isPending] = useActionState(
   async (prevError: string | null, formData: FormData) => {
     const comment = String(formData.get('comment'));
+    const rating = Number(formData.get('rating'));
     try {
-      await dispatch(postComment({ offerId, comment })).unwrap();
+      await dispatch(postComment({ offerId, comment, rating })).unwrap();
       return null;
     } catch {
       return 'Не удалось отправить отзыв';
@@ -350,12 +357,13 @@ const [error, submitAction, isPending] = useActionState(
   null,
 );
 
+// Поля формы неуправляемые: <textarea name="comment"> и радиокнопки name="rating" без value
 return <form action={submitAction}>...</form>;
 ```
 
 а) Что такое `prevError` при первой отправке и при второй?
 б) Чему равен `isPending` во время `await` и после? Где вы раньше хранили это значение сами?
-в) Что станет с полями формы после успешной отправки, если ничего не делать? А после ошибки? Совпадает ли это с требованиями ТЗ к форме отзыва?
+в) Что станет с полями формы после успешной отправки, если ничего не делать? А после ошибки, когда действие вернуло текст ошибки? Совпадает ли это с требованием ТЗ «после ошибки данные не теряются»? Как это исправить?
 
 **Мой ответ:**
 
@@ -366,6 +374,7 @@ return <form action={submitAction}>...</form>;
 ## 18. Что анимирует `<ViewTransition>`
 
 ```tsx
+// Выбранный город хранится в Redux
 const handleCityClick = (city: City) => {
   startTransition(() => {
     dispatch(changeCity(city));
@@ -377,7 +386,11 @@ const handleSearchInput = (evt: ChangeEvent<HTMLInputElement>) => {
 };
 ```
 
-Список предложений обёрнут в `<ViewTransition>`. Анимируется ли смена города? Ввод в поиск? Почему React так разделяет обновления и что было бы, если бы анимировалось каждое нажатие клавиши?
+Список предложений обёрнут в `<ViewTransition>`.
+
+а) Анимируется ли смена города? Подсказка: подумайте, как `react-redux` подписывает компоненты на стор (`useSyncExternalStore`) и какими бывают такие обновления.
+б) Как добиться анимации смены города, не убирая город из Redux?
+в) Анимируется ли ввод в поиск? Почему React так разделяет обновления и что было бы, если бы анимировалось каждое нажатие клавиши?
 
 **Мой ответ:**
 
@@ -388,19 +401,26 @@ const handleSearchInput = (evt: ChangeEvent<HTMLInputElement>) => {
 ## 19. `useOptimistic`
 
 ```tsx
+import { startTransition, useOptimistic } from 'react';
+
 const [optimisticIsFavorite, setOptimisticIsFavorite] = useOptimistic(isFavorite);
 
 const handleClick = () => {
   startTransition(async () => {
     setOptimisticIsFavorite(!optimisticIsFavorite);
-    await dispatch(toggleFavorite({ offerId, status: !isFavorite })).unwrap();
+    try {
+      await dispatch(toggleFavorite({ offerId, status: !isFavorite })).unwrap();
+    } catch {
+      showError('Could not add to favorites. Try again');
+    }
   });
 };
 ```
 
-а) Сервер ответил ошибкой. Что покажет кнопка после окончания перехода и почему откат произошёл «сам»?
+а) Сервер ответил ошибкой, ошибка поймана в `catch`. Что покажет кнопка после окончания перехода и почему откат произошёл «сам»? Что было бы без `try/catch`, если `startTransition` взят из `useTransition()`?
 б) Что будет, если вызвать `setOptimisticIsFavorite` вне `startTransition`?
 в) Сервер ответил успехом, но редьюсер Redux не обновил `isFavorite`. Что увидит пользователь?
+г) Пользователь дважды быстро кликнул, пока первый запрос ещё идёт. Какой `status` уйдёт во втором запросе и почему? Как это связано с требованием H9 про быстрые клики?
 
 **Мой ответ:**
 
@@ -453,7 +473,7 @@ function OffersList({ offers, sortType }: Props) {
 ```
 
 а) Что не так с этим кодом, даже без компилятора?
-б) Как поступит с этим компонентом React Compiler и почему?
+б) Поймает ли эту ошибку React Compiler или линтер? Проверьте: включите диагностику компилятора и посмотрите, отмечен ли компонент как Memo ✨ в React DevTools. Что будет, если `offers` пришли из стора Redux Toolkit?
 в) Нужен ли вам `useMemo` для `sorted`, если компилятор включён и код исправлен?
 
 **Мой ответ:**
@@ -489,7 +509,7 @@ function OffersList({ offers, sortType }: Props) {
 export default async function OfferPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const offer = await getOffer(id);
-  return <FavoriteButton offerId={id} onToggle={() => console.log('toggle')} />;
+  return <FavoriteButton offerId={id} isFavorite={offer.isFavorite} onToggle={() => console.log('toggle')} />;
 }
 ```
 
@@ -505,7 +525,7 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
 
 В SPA токен хранится в `localStorage` под ключом `six-cities-token`, в Next.js-версии - в httpOnly-cookie.
 
-а) Что может сделать вредоносный скрипт на странице (XSS) в каждом из вариантов?
+а) Что может сделать вредоносный скрипт на странице (XSS) в каждом из вариантов? Защищает ли httpOnly от XSS полностью?
 б) Почему серверный компонент не может прочитать токен из `localStorage`?
 в) Какую новую угрозу добавляет cookie и как от неё защищаются?
 

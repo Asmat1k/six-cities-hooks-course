@@ -26,7 +26,7 @@ import {expect, test, type Page} from '@playwright/test';
 //     черновик отзыва синхронизируется между двумя настоящими вкладками
 //     (H6: событие storage, перезагрузка, очистка после отправки).
 
-const SEARCH_DELAY_MS = 500;
+const SEARCH_DELAY_MS = 400;
 const API_URL_PATTERN = '**/api-maps.yandex.ru/v3/**';
 
 // Бюджет ожидания для проверок, зависящих от ПЕРЕСЕЧЕНИЯ брейкпоинта
@@ -46,7 +46,7 @@ async function selectSort(page: Page, optionName: string) {
 }
 
 // Клик по пункту меню сортировки прямо из страницы: собственная механика
-// клика Playwright занимает больше 500 мс и не помещается в окно дебаунса
+// клика Playwright занимает больше 400 мс и не помещается в окно дебаунса
 // поиска, а проверяется именно гонка «сортировка до таймера». Клик
 // настоящий - через делегированный слушатель React; пункт находится по
 // стабильному id, который SortMenu проставляет каждому значению.
@@ -129,7 +129,7 @@ test.describe('KT2 @kt2-no-key', () => {
     await selectSort(page, 'Top rated first');
     await expect(page).toHaveURL('/?sort=top-rated');
 
-    // Ввод и «назад» до истечения 500 мс.
+    // Ввод и «назад» до истечения 400 мс.
     await page.getByPlaceholder('Search by title').fill('house');
     await page.goBack();
 
@@ -151,7 +151,7 @@ test.describe('KT2 @kt2-no-key', () => {
 
     // Меню сортировки открываем заранее, клик по пункту отправляем сразу за
     // вводом одним DOM-событием: собственная механика Playwright занимает
-    // больше 500 мс и не помещается в окно дебаунса, а проверяется именно
+    // больше 400 мс и не помещается в окно дебаунса, а проверяется именно
     // гонка «сортировка до таймера». Клик настоящий - через делегированный
     // слушатель React.
     await page.getByRole('button', {name: /Sort by/}).click();
@@ -643,7 +643,7 @@ test.describe('KT2 @kt2-map-mock', () => {
 
 test.describe('KT2 @demo', () => {
   test('two tabs: the draft syncs live, survives a reload, and clears after submit', async ({browser}) => {
-    const draftKey = 'sc-charlie-draft-1';
+    const draftKey = 'six-cities-draft-1';
     const typedText = 'A quiet cozy place with everything we needed for a quiet weekend.';
     const context = await browser.newContext();
     const tabA = await context.newPage();

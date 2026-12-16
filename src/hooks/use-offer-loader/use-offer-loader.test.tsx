@@ -283,11 +283,77 @@ describe('useOfferLoader', () => {
     expect(loader.getResult().offer?.id).toBe('1');
   });
 
+  it('auto-retries a 5xx server response up to OFFER_RETRY_LIMIT (H2, TASKS.md:234)', async () => {
+    const loader = renderOfferLoader('1');
+
+    // 503 - сервер недоступен. По H2 это случай автоповтора (в отличие от
+    // 4xx). На исходном коде offer-slice помечает такой отказ как
+    // не-повторяемый (только isNetworkError), поэтому автоповтора нет и
+    // запросов остаётся 1 вместо 1 + OFFER_RETRY_LIMIT -> тест красный.
+    loader.testStore.mock.onGet('/offers/1').reply(503);
+    loader.testStore.mock.onGet('/offers/1/nearby').reply(200, NEARBY);
+    loader.testStore.mock.onGet('/comments/1').reply(200, []);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    for (let attempt = 1; attempt <= OFFER_RETRY_LIMIT; attempt += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS + 10);
+      });
+    }
+
+    const offerRequests = () =>
+      loader.testStore.mock.history.get.filter((entry) => entry.url?.endsWith('/offers/1'));
+
+    // Ещё одна пауза за лимитом: автоповтор обязан остановиться на retries,
+    // новых запросов нет (иначе бесконечный повтор тоже показал бы 3).
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS + 10);
+    });
+
+    // Начальный запрос + максимум `retries` автоповторов, затем - только вручную.
+    expect(offerRequests()).toHaveLength(1 + OFFER_RETRY_LIMIT);
+    expect(loader.getResult().status).toBe('error');
+  });
+
+  it('auto-retries a request timeout up to OFFER_RETRY_LIMIT (H2, TASKS.md:234)', async () => {
+    const loader = renderOfferLoader('1');
+
+    // Таймаут (нет ответа) - случай автоповтора, как сетевой сбой.
+    loader.testStore.mock.onGet('/offers/1').timeout();
+    loader.testStore.mock.onGet('/offers/1/nearby').timeout();
+    loader.testStore.mock.onGet('/comments/1').timeout();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    for (let attempt = 1; attempt <= OFFER_RETRY_LIMIT; attempt += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS + 10);
+      });
+    }
+
+    const offerRequests = () =>
+      loader.testStore.mock.history.get.filter((entry) => entry.url?.endsWith('/offers/1'));
+
+    // Ещё одна пауза за лимитом: повторы обязаны остановиться на retries.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS + 10);
+    });
+
+    // Ровно 1 начальный + `retries` автоповторов (при OFFER_RETRY_LIMIT=2 - 3).
+    expect(offerRequests()).toHaveLength(1 + OFFER_RETRY_LIMIT);
+    expect(loader.getResult().status).toBe('error');
+  });
+
   it('does not auto-retry a server answer that is not 404', async () => {
     const loader = renderOfferLoader('1');
 
-    // 500 - ответ сервера, а не сетевой обрыв: автоповтора не будет.
-    loader.testStore.mock.onGet('/offers/1').reply(500);
+    // 403 - ответ сервера, а не обрыв сети и не 5xx: автоповтора не будет.
+    loader.testStore.mock.onGet('/offers/1').reply(403);
     loader.testStore.mock.onGet('/offers/1/nearby').reply(200, NEARBY);
     loader.testStore.mock.onGet('/comments/1').reply(200, []);
 

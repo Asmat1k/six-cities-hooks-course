@@ -113,6 +113,58 @@ describe('offer page reducer and thunks', () => {
     expect(selectOfferError(store.getState())).not.toBeNull();
   });
 
+  // H2 (docs/TASKS.md:234): автоповтор идёт при сетевом сбое, таймауте и
+  // ответе 5xx - не больше `retries` раз; остальные ответы - не повторять.
+  // Классификация "retriable" живёт в payload отказа и читается useOfferLoader.
+  it('marks a network failure as retriable', async () => {
+    const {store, mock} = createTestStore();
+
+    mock.onGet('/offers/1').networkError();
+
+    const result = await store.dispatch(fetchOffer({offerId: '1'}));
+
+    expect((result.payload as {retriable?: boolean}).retriable).toBe(true);
+  });
+
+  it('marks 5xx server responses as retriable (H2 - 500/503/504 must auto-retry)', async () => {
+    for (const status of [500, 503, 504]) {
+      const {store, mock} = createTestStore();
+
+      mock.onGet('/offers/1').reply(status);
+
+      const result = await store.dispatch(fetchOffer({offerId: '1'}));
+      const rejection = result.payload as {kind: string; retriable?: boolean};
+
+      // 5xx - это «сервер недоступен» (error), а не «данных нет» (not-found).
+      expect(result.meta.requestStatus).toBe('rejected');
+      expect(rejection.kind).toBe('error');
+      expect(rejection.retriable).toBe(true);
+      expect(selectOfferStatus(store.getState())).toBe('error');
+    }
+  });
+
+  it('marks a request timeout as retriable (H2 - axios timeout has no response)', async () => {
+    const {store, mock} = createTestStore();
+
+    // Таймаут axios (REQUEST_TIMEOUT_MS=5000) даёт ошибку без response ->
+    // та же ветка isNetworkError, что и обрыв сети -> повторяемый запрос.
+    mock.onGet('/offers/1').timeout();
+
+    const result = await store.dispatch(fetchOffer({offerId: '1'}));
+
+    expect((result.payload as {retriable?: boolean}).retriable).toBe(true);
+  });
+
+  it('does not mark a non-404 4xx response as retriable', async () => {
+    const {store, mock} = createTestStore();
+
+    mock.onGet('/offers/1').reply(403);
+
+    const result = await store.dispatch(fetchOffer({offerId: '1'}));
+
+    expect((result.payload as {retriable?: boolean}).retriable).toBe(false);
+  });
+
   it('ignores an aborted request: cancellation is not an error', async () => {
     const {store, mock} = createTestStore();
 

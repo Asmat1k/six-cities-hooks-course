@@ -18,6 +18,8 @@ https://www.figma.com/design/87T3S99hWo2FTCXa3e4f2l
 
 Экраны собраны из компонентов, все слои редактируемые. Витрина вспомогательных состояний (`states.html`) есть только в HTML-вёрстке. Шрифт в макете - Inter (в вёрстке - системный шрифт). Ссылка открывается без аккаунта Figma, на просмотр.
 
+Макет синхронизирован с вёрсткой до последних правок: в нём остались заголовок «312 places to stay» и активное избранное в карточках у гостя. Главный источник правды - HTML-вёрстка.
+
 ## Страницы
 
 | Файл | Что это |
@@ -55,15 +57,22 @@ node markup/tools/screenshots.mjs http://localhost:4173 markup/screenshots
 
 | Элемент | Класс | Когда |
 |---------|-------|-------|
-| Город | `cities__link--active` | выбранный город |
-| Меню сортировки | `sort--opened` | меню открыто |
-| Пункт сортировки | `sort__option--active` | выбранный вариант |
+| Город | `cities__link--active` + `aria-current="page"` | выбранный город |
+| Меню сортировки | `sort--opened`, у кнопки `sort__current` - `aria-expanded="true"` | меню открыто (закрыто - `aria-expanded="false"`) |
+| Пункт сортировки | `sort__option--active` + `aria-selected="true"` | выбранный вариант (остальные - `aria-selected="false"`) |
 | Пункт сортировки | `sort__option--focused` | выделен стрелками с клавиатуры |
+| Переключатель на телефоне | `view-switch__input:checked` | выбран режим «List» или «Map» (`main.html`) |
+| Главная без предложений | `places-layout--empty` | в городе нет предложений (`main-empty.html`) |
 | Карточка | `place-card--active` | курсор над карточкой (подсветка маркера) |
-| Кнопка «Избранное» | `bookmark--active` | предложение в избранном |
+| Кнопка «Избранное» | `bookmark--active` + `aria-pressed="true"` | предложение в избранном |
 | Маркер на карте | `map__pin--active` | активное предложение - оранжевый |
-| Поле формы | `field--error` | ошибка валидации |
-| Рейтинг | `style="--rating: 80%"` | 20% на звезду, округление до целого - в коде |
+| Хозяин | `host--pro` | хозяин со статусом Pro: звёздочка у аватара и подпись «Pro» |
+| Избранное | `favorites--empty` | избранного нет (`favorites-empty.html`) |
+| Поле формы | `field--error` + `aria-invalid="true"`, под полем `.form-error` | ошибка валидации (`login.html`) |
+| Кнопка в процессе отправки | `disabled` + `aria-busy="true"`, внутри `.spinner--small` | идёт запрос (`states.html`) |
+| Форма отзыва при отправке | `disabled` на `fieldset.review-form__body`, у формы `aria-busy="true"` | отзыв уходит на сервер - заблокирована вся форма (`states.html`) |
+| Уведомление | `toast--error` | ошибка запроса (`states.html`) |
+| Рейтинг | `style="--rating: 80%"` на `.rating__fill` | 20% на звезду, округление до целого - в коде |
 
 ## Карта
 
@@ -71,6 +80,6 @@ node markup/tools/screenshots.mjs http://localhost:4173 markup/screenshots
 
 ## Картинки
 
-- `img/offers/` - фотографии жилья, лицензия CC0 (источники - `img/SOURCES.md`). Те же фото отдаёт учебный сервер.
+- `img/offers/` - фотографии жилья, лицензия CC0 (источники - `img/SOURCES.md`). Те же фото (по оригиналам) отдаёт сервер курса six-cities-server; у сервера академии свои фото.
 - `img/avatars/` - нарисованные аватары хозяев и авторов отзывов.
 - Остальные иконки и иллюстрации нарисованы для проекта.

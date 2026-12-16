@@ -1,4 +1,11 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useMemo, useState, useSyncExternalStore} from 'react';
+import {
+  migrateLegacyStorageKey,
+  readStorageItem,
+  removeStorageItem,
+  subscribeStorageKey,
+  writeStorageItem,
+} from '@/shared/lib/local-storage';
 
 // H6. `usePersistentState<T>(key, initialValue, validate)` - «useState,
 // переживающий перезагрузку»: значение лежит в localStorage под ключом
@@ -12,56 +19,48 @@ import {useCallback, useEffect, useRef, useState} from 'react';
 //   - смена `key` (другой offerId) не утаскивает чужой черновик: значение
 //     вычисляется по актуальному ключу, и старое значение не записывается
 //     под новым ключом;
-//   - событие `storage` подхватывает изменения из другой вкладки; вкладка,
-//     которая сама записала значение, это событие не получает (так устроен
-//     браузер) - ей и не нужно, её состояние уже актуально.
+//   - старые ключи sc-charlie-* мигрируют в six-cities-* при чтении
+//     (черновик сохраняется, новый ключ приоритетнее);
+//   - событие `storage` подхватывает изменения из другой вкладки, а
+//     same-tab событие - изменения другого экземпляра хука в этой вкладке;
+//     вкладка, которая сама записала значение, storage не получает, поэтому
+//     запись дополнительно уведомляет подписчиков своего ключа.
 //
 // Возвращает тройку [value, setValue, remove]: setValue кладёт новое
-// значение и в память, и в localStorage, remove стирает ключ и возвращает
-// initialValue - это нужно форме отзыва (H8), где после успешной отправки
-// черновик должен исчезнуть.
+// значение и в память, и в localStorage, remove стирает ключ (и старый
+// legacy-ключ) и возвращает initialValue - это нужно форме отзыва (H8),
+// где после успешной отправки черновик должен исчезнуть.
 
-interface StoredValue<T> {
+interface MemoryValue<T> {
   key: string;
   value: T;
 }
 
-function readStoredValue<T>(
-  key: string,
+function parseValidStoredValue<T>(
+  raw: string | null,
+  validate: (value: unknown) => value is T,
+): {value: T} | null {
+  if (raw === null) {
+    return null;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+
+    return validate(parsed) ? {value: parsed} : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseStoredValue<T>(
+  raw: string | null,
   initialValue: T,
   validate: (value: unknown) => value is T,
 ): T {
-  try {
-    const raw = window.localStorage.getItem(key);
+  const parsed = parseValidStoredValue(raw, validate);
 
-    if (raw === null) {
-      return initialValue;
-    }
-
-    const parsed: unknown = JSON.parse(raw);
-
-    return validate(parsed) ? parsed : initialValue;
-  } catch {
-    // Битый JSON или недоступное хранилище - незаметно начинаем с initialValue.
-    return initialValue;
-  }
-}
-
-function writeStoredValue(key: string, value: unknown): void {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Переполнено хранилище или приватный режим: в памяти значение новое,
-    // приложение не падает - просто не переживёт перезагрузку.
-  }
-}
-
-function removeStoredValue(key: string): void {
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    // Недоступное хранилище: состояние в памяти сбрасывается всё равно.
-  }
+  return parsed !== null ? parsed.value : initialValue;
 }
 
 export type SetPersistentValue<T> = (value: T) => void;
@@ -72,58 +71,55 @@ export function usePersistentState<T>(
   initialValue: T,
   validate: (value: unknown) => value is T,
 ): [T, SetPersistentValue<T>, RemovePersistentValue] {
-  // Ленивая инициализация: чтение localStorage происходит один раз при
-  // первом рендере, а не на каждом.
-  const [stored, setStored] = useState<StoredValue<T>>(() => ({
-    key,
-    value: readStoredValue(key, initialValue, validate),
-  }));
+  // Внешний источник (localStorage + уведомления вкладок) читается через
+  // useSyncExternalStore: при смене key, повторной подписке после скрытия
+  // дерева и событиях storage значение всегда берётся свежим.
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => subscribeStorageKey(key, onStoreChange),
+    [key],
+  );
+  const getSnapshot = useCallback(
+    () => readStorageItem(key, (storedRaw) => parseValidStoredValue(storedRaw, validate) !== null),
+    [key, validate],
+  );
+  const raw = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
-  // Значение выведено из состояния и актуального ключа. Если ключ сменился
-  // (другой offerId), значение перечитывается по новому ключу - черновик
-  // чужого предложения ни на экран, ни в хранилище под новым ключом не
-  // попадает. Чтение дешёвое и одинаковое на каждом таком рендере.
-  const value: T = stored.key === key ? stored.value : readStoredValue(key, initialValue, validate);
+  const storedValue = useMemo(
+    () => parseStoredValue(raw, initialValue, validate),
+    [raw, initialValue, validate],
+  );
 
-  // Актуальное значение для функциональных апдейтов: ref обновляется в
-  // эффекте (не в рендере), а setValue стабилен между сменами значения.
-  const valueRef = useRef(value);
-
+  // Перенос старого ключа sc-charlie-* в six-cities-* - после commit, не
+  // во время рендера. Если запись не удалась (квота), значение уже взято
+  // из legacy-ключа чистым чтением; старый ключ остаётся на месте.
   useEffect(() => {
-    valueRef.current = value;
-  });
+    migrateLegacyStorageKey(key, (storedRaw) => parseValidStoredValue(storedRaw, validate) !== null);
+  }, [key, validate]);
+
+  // Запасное значение в памяти: нужно, только если запись в localStorage
+  // не удалась (квота, приватный режим). Сбрасывается при успешной записи
+  // или смене ключа (чужой ключ не читается).
+  const [memoryValue, setMemoryValue] = useState<MemoryValue<T> | null>(null);
+  const value = memoryValue !== null && memoryValue.key === key ? memoryValue.value : storedValue;
 
   const setPersistedValue = useCallback<SetPersistentValue<T>>(
     (nextValue) => {
-      valueRef.current = nextValue;
-      writeStoredValue(key, nextValue);
-      setStored({key, value: nextValue});
+      if (writeStorageItem(key, nextValue)) {
+        setMemoryValue(null);
+      } else {
+        setMemoryValue({key, value: nextValue});
+      }
     },
     [key],
   );
 
   const removeValue = useCallback<RemovePersistentValue>(() => {
-    removeStoredValue(key);
-    valueRef.current = initialValue;
-    setStored({key, value: initialValue});
-  }, [key, initialValue]);
-
-  useEffect(() => {
-    // Синхронизация между вкладками. Во вкладку, которая сама записала
-    // значение, это событие не приходит - и не должно.
-    function handleStorage(event: StorageEvent) {
-      if (event.key !== key) {
-        return;
-      }
-
-      setStored({key, value: readStoredValue(key, initialValue, validate)});
+    if (removeStorageItem(key)) {
+      setMemoryValue(null);
+    } else {
+      setMemoryValue({key, value: initialValue});
     }
-
-    window.addEventListener('storage', handleStorage);
-    return () => {
-      window.removeEventListener('storage', handleStorage);
-    };
-  }, [key, initialValue, validate]);
+  }, [key, initialValue]);
 
   return [value, setPersistedValue, removeValue];
 }

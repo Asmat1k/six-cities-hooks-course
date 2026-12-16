@@ -114,4 +114,56 @@ describe('favorites reducer', () => {
 
     expect(selectFavoriteIds(store.getState())).toEqual(['1']);
   });
+
+  // H9 идемпотентность (docs/TASKS.md:262): переключение - это всегда
+  // POST /favorite/{id}/{1|0} (docs/PROJECT.md:217). Ответ 409 на добавление
+  // уже добавленного и 404 на удаление уже удалённого означают, что желаемое
+  // состояние достигнуто - это не ошибка, отката иконки нет. 404 на
+  // добавление и 5xx - настоящие ошибки.
+  it('confirms an add the server already had: 409 is not an error', async () => {
+    const {store, mock} = createTestStore();
+
+    mock.onPost('/favorite/7/1').reply(409);
+
+    const result = await store.dispatch(toggleFavorite({offerId: '7', status: true}));
+
+    expect(result.meta.requestStatus).toBe('fulfilled');
+    expect(selectFavoriteIds(store.getState())).toEqual(['7']);
+  });
+
+  it('confirms a remove the server already had: 404 is not an error', async () => {
+    const {store, mock} = createTestStore();
+
+    mock.onGet('/favorite').reply(200, [makeOffer('1', 'Paris'), makeOffer('2', 'Amsterdam')]);
+    await store.dispatch(fetchFavorites(undefined));
+
+    mock.onPost('/favorite/1/0').reply(404);
+
+    const result = await store.dispatch(toggleFavorite({offerId: '1', status: false}));
+
+    expect(result.meta.requestStatus).toBe('fulfilled');
+    expect(selectFavoriteIds(store.getState())).toEqual(['2']);
+  });
+
+  it('treats 404 on add as a real error (offer is missing)', async () => {
+    const {store, mock} = createTestStore();
+
+    mock.onPost('/favorite/7/1').reply(404);
+
+    const result = await store.dispatch(toggleFavorite({offerId: '7', status: true}));
+
+    expect(result.meta.requestStatus).toBe('rejected');
+    expect(selectFavoriteIds(store.getState())).toEqual([]);
+  });
+
+  it('treats 500 on toggle as a real error (no silent confirm)', async () => {
+    const {store, mock} = createTestStore();
+
+    mock.onPost('/favorite/7/1').reply(500);
+
+    const result = await store.dispatch(toggleFavorite({offerId: '7', status: true}));
+
+    expect(result.meta.requestStatus).toBe('rejected');
+    expect(selectFavoriteIds(store.getState())).toEqual([]);
+  });
 });

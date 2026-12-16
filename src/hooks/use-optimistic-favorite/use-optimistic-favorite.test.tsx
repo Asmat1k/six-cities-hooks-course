@@ -82,6 +82,14 @@ function CountProbe() {
   return <span data-testid="count">{String(count)}</span>;
 }
 
+// Проба подтверждённого множества id (источник видимого списка /favorites):
+// список строится по нему, поэтому пока POST не подтверждён - пусто (M5).
+function ListProbe() {
+  const confirmedIds = useAppSelector(selectFavoriteIds);
+
+  return <span data-testid="list">{confirmedIds.join(',') || 'none'}</span>;
+}
+
 function LoginProbe() {
   return <p data-testid="login-screen">Sign in page</p>;
 }
@@ -107,6 +115,7 @@ function renderProbes(): void {
             <main>
               <CardProbe />
               <CountProbe />
+              <ListProbe />
             </main>
           ),
         },
@@ -137,27 +146,32 @@ afterEach(() => {
 });
 
 describe('useOptimisticFavorite', () => {
-  it('switches the icon and the counter immediately, then confirms', async () => {
-    testStore.mock.onPost('/favorite/1/1').reply(201, makeOffer('1'));
+  it('icon is optimistic while the count stays Redux-confirmed until POST settles (M5)', async () => {
+    let resolvePost: (value: [number, unknown]) => void = () => undefined;
+    testStore.mock.onPost('/favorite/1/1').reply(
+      () => new Promise((resolve) => {
+        resolvePost = resolve;
+      }),
+    );
 
     renderProbes();
     await signIn();
 
     const button = screen.getByTestId('toggle-1');
-
     await userEvent.click(button);
 
-    // Мгновенно: намерение видно до всякого ответа сервера.
+    // Иконка меняется сразу (оптимистично). Счётчик остаётся подтверждённым:
+    // POST ещё не закрыт, Redux не тронут (TASKS.md:261,267).
     expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('count')).toHaveTextContent('1');
+    expect(screen.getByTestId('count')).toHaveTextContent('0');
 
-    // Подтверждение: Redux обновлён, намерение снято, состояние то же.
+    // Подтверждение сервера - только теперь счётчик догоняет Redux.
+    resolvePost([201, makeOffer('1')]);
     await waitFor(() => {
-      expect(selectFavoriteIds(testStore.store.getState())).toEqual(['1']);
+      expect(screen.getByTestId('count')).toHaveTextContent('1');
     });
+    expect(selectFavoriteIds(testStore.store.getState())).toEqual(['1']);
     expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('count')).toHaveTextContent('1');
-    expect(testStore.mock.history.post.filter((entry) => entry.url?.includes('/favorite/1/1'))).toHaveLength(1);
   });
 
   it('rolls back and shows the toast when the server fails', async () => {
@@ -171,11 +185,12 @@ describe('useOptimisticFavorite', () => {
 
     await userEvent.click(button);
 
-    // Мгновенное намерение видно, пока летит запрос...
+    // Иконка оптимистична сразу (TASKS.md:261), а счётчик - только
+    // подтверждённый Redux: пока POST в полёте, он не опережает сервер (M5).
     expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('count')).toHaveTextContent('1');
+    expect(screen.getByTestId('count')).toHaveTextContent('0');
 
-    // ...и откатилось к подтверждённому после отказа.
+    // ...после отказа сервера счётчик остаётся подтверждённым, иконка откатилась.
     await waitFor(() => {
       expect(button).toHaveAttribute('aria-pressed', 'false');
     });
@@ -186,6 +201,34 @@ describe('useOptimisticFavorite', () => {
     await userEvent.click(screen.getByRole('button', {name: 'Close'}));
     await waitFor(() => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  // M5 (TASKS.md:261,267): видимый список /favorites строится по подтверждённому
+  // множеству Redux (favorites-selectors.ts), а не по намерению. При задержанном
+  // POST список не меняется до fulfilled, иконка меняется сразу.
+  it('keeps the /favorites list Redux-confirmed while a delayed toggle POST is pending (M5)', async () => {
+    let resolvePost: (value: [number, unknown]) => void = () => undefined;
+    testStore.mock.onPost('/favorite/1/1').reply(
+      () => new Promise((resolve) => {
+        resolvePost = resolve;
+      }),
+    );
+
+    renderProbes();
+    await signIn();
+
+    const button = screen.getByTestId('toggle-1');
+    await userEvent.click(button);
+
+    // Иконка оптимистична, но подтверждённое множество (источник списка) - пусто.
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('list')).toHaveTextContent('none');
+
+    // Подтверждение - список догоняет Redux.
+    resolvePost([201, makeOffer('1')]);
+    await waitFor(() => {
+      expect(screen.getByTestId('list')).toHaveTextContent('1');
     });
   });
 

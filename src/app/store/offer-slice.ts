@@ -5,7 +5,7 @@ import {
   extractApiErrorMessage,
   getApiErrorStatus,
   isCanceledError,
-  isNetworkError,
+  isRetriableOfferError,
 } from '@/shared/api/api-errors';
 import type {AppStoreState} from './root-state';
 import {toggleFavorite} from './favorites-slice';
@@ -97,7 +97,7 @@ export const fetchOffer = createAsyncThunk<
     return rejectWithValue({
       kind: 'error',
       message: extractApiErrorMessage(error),
-      retriable: isNetworkError(error),
+      retriable: isRetriableOfferError(error),
     });
   }
 });
@@ -119,7 +119,7 @@ export const fetchNearbyOffers = createAsyncThunk<
     return rejectWithValue({
       kind: 'error',
       message: extractApiErrorMessage(error),
-      retriable: isNetworkError(error),
+      retriable: isRetriableOfferError(error),
     });
   }
 });
@@ -141,7 +141,7 @@ export const fetchReviews = createAsyncThunk<
     return rejectWithValue({
       kind: 'error',
       message: extractApiErrorMessage(error),
-      retriable: isNetworkError(error),
+      retriable: isRetriableOfferError(error),
     });
   }
 });

@@ -308,8 +308,8 @@ function AppLayoutContent({mainSlot}: {mainSlot?: ReactNode}) {
   const isAuthorized = authInfo !== null;
   const favoriteIds = useAppSelector(selectFavoriteIds);
 
-  // Счётчик шапки - оптимистичный (H9): меняется мгновенно вместе с
-  // нажатием кнопки на любой странице и откатывается при ошибке.
+  // Счётчик шапки - подтверждённое число из Redux (H9/M5): useOptimistic
+  // отвечает только за иконку кнопки, счётчик обновляется после POST.
   const favoritesCount = useOptimisticFavoritesCount(favoriteIds);
 
   // H11: статус сети через useSyncExternalStore - плашка «Нет соединения»

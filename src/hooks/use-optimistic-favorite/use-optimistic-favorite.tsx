@@ -6,9 +6,10 @@ import {selectAuthInfo, selectFavoriteIds, toggleFavorite} from '@/app/store';
 import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
 
 // H9. `useOptimisticFavorite(offerId, isFavorite)` - оптимистичное
-// избранное: кнопка закладки и счётчик в шапке меняются СРАЗУ, не дожидаясь
-// сервера; при ошибке состояние откатывается к подтверждённому и
-// показывается сообщение (тост).
+// избранное: ТОЛЬКО иконка кнопки меняется СРАЗУ, не дожидаясь сервера;
+// счётчик в шапке и список /favorites обновляются через Redux после
+// подтверждения POST. При ошибке иконка откатывается к подтверждённому
+// состоянию и показывается сообщение (тост).
 //
 // M5 (React 19.0): внутренний слой переведён на useOptimistic поверх
 // подтверждённого состояния Redux. Подтверждение - срез favorites (множество
@@ -16,7 +17,9 @@ import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
 // useOptimistic с чистым редьюсером, которому передаётся АБСОЛЮТНОЕ
 // намерение {id, status, revision}, а не toggle: каждое намерение
 // уникально (ревизия монотонна), вытесненная ревизия не применяется
-// повторно при наложении переходов.
+// повторно при наложении переходов. Область useOptimistic - только
+// иконка (intents для useOptimisticFavorite); счётчик и /favorites читают
+// подтверждённое состояние Redux.
 //
 // Откат ручного UI-слоя удалён: оптимистичное обновление вызывается
 // внутри startTransition(async ...) и переход ждёт разрешения СВОЕГО
@@ -354,40 +357,10 @@ export function useOptimisticFavorite(
   };
 }
 
-// Счётчик для шапки: подтверждённое число ± активные намерения.
-// Меняется мгновенно вместе с первой кнопкой и возвращается при откате.
+// Счётчик для шапки: только подтверждённое число из Redux (M5: useOptimistic
+// отвечает только за иконку кнопки, счётчик не опережает сервер).
 export function useOptimisticFavoritesCount(confirmedIds: readonly string[]): number {
-  const context = useContext(OptimisticFavoritesContext);
-
-  if (context === null) {
-    return confirmedIds.length;
-  }
-
-  const confirmedSet = new Set(confirmedIds);
-  let count = confirmedIds.length;
-
-  for (const [offerId, intent] of Object.entries(context.intents)) {
-    if (intent && !confirmedSet.has(offerId)) {
-      count += 1;
-    }
-
-    if (!intent && confirmedSet.has(offerId)) {
-      count -= 1;
-    }
-  }
-
-  return count;
-}
-
-// Стабильное «пустое» значение намерений вне провайдера.
-const EMPTY_INTENTS_VALUE: FavoriteIntents = {};
-
-// Активные намерения целиком (H9): для представлений, которым нужна карта
-// id -> желание (видимый список избранного строится по ней же, как счётчик).
-export function useOptimisticFavoriteIntents(): FavoriteIntents {
-  const context = useContext(OptimisticFavoritesContext);
-
-  return context?.intents ?? EMPTY_INTENTS_VALUE;
+  return useMemo(() => confirmedIds.length, [confirmedIds]);
 }
 
 // Сообщение об ошибке переключения: тост показывает сам провайдер,

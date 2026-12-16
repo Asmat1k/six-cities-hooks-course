@@ -16,12 +16,12 @@ import {expect, test, type Page} from '@playwright/test';
 //   npm run preview -- --host 127.0.0.1 --port 3100
 //   PW_NO_PROXY=1 npm run test:e2e -- --grep @kt3-map
 //
-// Данные живые: по 20 предложений на город, порция варианта 3 - 8 карточек,
-// значит список растёт 8 -> 16 -> 20, а после последней порции детектора
-// в DOM нет. Сеть переключается настоящим режимом offline браузера
-// (context.setOffline), а не заглушкой.
+// Данные живые: по 20 предложений на город, порция (H7) - 6 карточек,
+// значит список растёт 6 -> 12 -> 18 -> 20, а после последней порции
+// детектора в DOM нет. Сеть переключается настоящим режимом offline
+// браузера (context.setOffline), а не заглушкой.
 
-const FIRST_PORTION = 8;
+const FIRST_PORTION = 6;
 
 // Карточки основного списка главной. Скоуп обязателен: страница предложения
 // тоже рисует сетку «near-places» с классом `.places-grid`, и без
@@ -49,11 +49,13 @@ function scrollOffsetTo(page: Page, target: number): Promise<number> {
 }
 
 test.describe('KT3 @kt3', () => {
-  test('H7: the list starts with one portion and grows by 8 to the whole city', async ({page}) => {
+  test('H7: the list starts with one portion and grows by 6 to the whole city', async ({page}) => {
     await openMain(page);
     await expect(page.getByRole('heading', {name: '20 places to stay in Paris'})).toBeVisible();
 
-    await scrollForNextPortion(page, 16);
+    // Порция 6 (H7): 6 -> 12 -> 18 -> 20.
+    await scrollForNextPortion(page, 12);
+    await scrollForNextPortion(page, 18);
     await scrollForNextPortion(page, 20);
 
     // Остатка нет: детектор убран, прокрутка «в пол» новых карточек не даёт.
@@ -66,7 +68,7 @@ test.describe('KT3 @kt3', () => {
 
   test('H7: city switch restarts paging from the first portion', async ({page}) => {
     await openMain(page);
-    await scrollForNextPortion(page, 16);
+    await scrollForNextPortion(page, 12);
 
     await page.getByRole('button', {name: 'Amsterdam', exact: true}).click();
     await expect(page.getByRole('heading', {name: '20 places to stay in Amsterdam'})).toBeVisible();
@@ -75,7 +77,8 @@ test.describe('KT3 @kt3', () => {
 
   test('H7: opening an offer and Back restores portions and the scroll position', async ({page}) => {
     await openMain(page);
-    await scrollForNextPortion(page, 16);
+    await scrollForNextPortion(page, 12);
+    await scrollForNextPortion(page, 18);
     await scrollForNextPortion(page, 20);
 
     // Прокручиваем к середине второго десятка и запоминаем позицию.
@@ -103,7 +106,7 @@ test.describe('KT3 @kt3', () => {
     });
 
     await openMain(page);
-    await scrollForNextPortion(page, 16);
+    await scrollForNextPortion(page, 12);
 
     // Маркер узлов: тот же ли Grid после возврата (SPA, без перезагрузки).
     await page.evaluate(() => {
@@ -117,13 +120,13 @@ test.describe('KT3 @kt3', () => {
     // Главная скрыта, но живёт в DOM: сетка невидима и НЕ догружается,
     // IntersectionObserver скрытого дерева не срабатывает.
     await expect(gridCards(page).first()).toBeHidden();
-    await expect(gridCards(page)).toHaveCount(16);
+    await expect(gridCards(page)).toHaveCount(12);
     await page.waitForTimeout(1_500);
-    await expect(gridCards(page)).toHaveCount(16);
+    await expect(gridCards(page)).toHaveCount(12);
     // (снимок состояния главной на месте: тот же скролл вернём ниже)
 
     await page.goBack();
-    await expect(gridCards(page)).toHaveCount(16);
+    await expect(gridCards(page)).toHaveCount(12);
     const sameNodes = await page.evaluate(
       () =>
         document.querySelector('.places-layout__list .places-grid') ===
