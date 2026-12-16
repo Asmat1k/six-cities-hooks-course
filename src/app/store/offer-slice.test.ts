@@ -17,6 +17,7 @@ import {
   selectReviewsStatus,
 } from './offer-slice';
 import {createTestStore} from './create-test-store';
+import {toggleFavorite} from './favorites-slice';
 
 function makeOffer(id: string): Offer {
   return {
@@ -221,5 +222,57 @@ describe('offer page reducer and thunks', () => {
 
     expect(mock.history.post[0].headers?.['X-Token']).toBe('token-77');
     window.localStorage.clear();
+  });
+
+  it('confirms a bookmarked neighbour in the nearby list without a reload (#100)', async () => {
+    const {store, mock} = createTestStore();
+    const neighbours: OfferPreview[] = ['n1', 'n2'].map((id) => ({
+      id,
+      title: `Neighbour ${id}`,
+      type: 'apartment' as const,
+      price: 100,
+      previewImage: '/img/offers/6.jpg',
+      city: {name: 'Paris', location: {latitude: 48.85, longitude: 2.35, zoom: 10}},
+      location: {latitude: 48.85, longitude: 2.35, zoom: 12},
+      isFavorite: false,
+      isPremium: false,
+      rating: 4,
+    }));
+
+    mock.onGet('/offers/1/nearby').reply(200, neighbours);
+    await store.dispatch(fetchNearbyOffers({offerId: '1'}));
+    expect(selectNearbyOffers(store.getState()).map((offer) => offer.isFavorite)).toEqual([false, false]);
+
+    mock.onPost('/favorite/n1/1').reply(201, {...neighbours[0], isFavorite: true});
+    await store.dispatch(toggleFavorite({offerId: 'n1', status: true}));
+
+    const updated = selectNearbyOffers(store.getState());
+
+    expect(updated.find((offer) => offer.id === 'n1')?.isFavorite).toBe(true);
+    expect(updated.find((offer) => offer.id === 'n2')?.isFavorite).toBe(false);
+  });
+
+  it('keeps the nearby flags when the bookmark request fails (#100 rollback)', async () => {
+    const {store, mock} = createTestStore();
+    const neighbours: OfferPreview[] = ['n1', 'n2'].map((id) => ({
+      id,
+      title: `Neighbour ${id}`,
+      type: 'apartment' as const,
+      price: 100,
+      previewImage: '/img/offers/6.jpg',
+      city: {name: 'Paris', location: {latitude: 48.85, longitude: 2.35, zoom: 10}},
+      location: {latitude: 48.85, longitude: 2.35, zoom: 12},
+      isFavorite: false,
+      isPremium: false,
+      rating: 4,
+    }));
+
+    mock.onGet('/offers/1/nearby').reply(200, neighbours);
+    await store.dispatch(fetchNearbyOffers({offerId: '1'}));
+
+    mock.onPost('/favorite/n1/1').reply(500);
+    await store.dispatch(toggleFavorite({offerId: 'n1', status: true}));
+
+    expect(selectNearbyOffers(store.getState()).map((offer) => offer.isFavorite)).toEqual([false, false]);
   });
 });

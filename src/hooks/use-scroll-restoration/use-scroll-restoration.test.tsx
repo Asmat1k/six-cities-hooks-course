@@ -1,9 +1,9 @@
 import {renderHook} from '@testing-library/react';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from 'vitest';
 import {useScrollRestoration} from './use-scroll-restoration';
 
 describe('useScrollRestoration', () => {
-  let scrollToSpy: ReturnType<typeof vi.spyOn>;
+  let scrollToSpy: MockInstance<typeof window.scrollTo>;
 
   beforeEach(() => {
     scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);

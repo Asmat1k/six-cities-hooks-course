@@ -2,14 +2,22 @@ import {fileURLToPath} from 'node:url';
 import babel from '@rolldown/plugin-babel';
 import react, {reactCompilerPreset} from '@vitejs/plugin-react';
 import {defineConfig, type Plugin} from 'vite';
-import {PHONE_MAX_WIDTH, TABLET_MIN_WIDTH} from './src/shared/lib/breakpoints';
+import {
+  DESKTOP_MIN_WIDTH,
+  PHONE_MAX_WIDTH,
+  TABLET_MAX_WIDTH,
+  TABLET_MIN_WIDTH,
+} from './src/shared/lib/breakpoints';
 
 const CSS_BREAKPOINT_TOKENS: Record<string, string> = {
   '{{PHONE_MAX_WIDTH}}': String(PHONE_MAX_WIDTH),
   '{{TABLET_MIN_WIDTH}}': String(TABLET_MIN_WIDTH),
+  '{{TABLET_MAX_WIDTH}}': String(TABLET_MAX_WIDTH),
+  '{{DESKTOP_MIN_WIDTH}}': String(DESKTOP_MIN_WIDTH),
 };
 
-const CSS_BREAKPOINT_TOKEN_PATTERN = /\{\{(PHONE_MAX_WIDTH|TABLET_MIN_WIDTH)\}\}/g;
+const CSS_BREAKPOINT_TOKEN_PATTERN =
+  /\{\{(PHONE_MAX_WIDTH|TABLET_MIN_WIDTH|TABLET_MAX_WIDTH|DESKTOP_MIN_WIDTH)\}\}/g;
 
 function cssBreakpointTokens(): Plugin {
   return {

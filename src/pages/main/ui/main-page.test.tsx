@@ -194,6 +194,34 @@ describe('MainPage: state in the url', () => {
     });
     expect(router.state.location.search).toBe('');
   });
+
+  it('keeps the cleared filter applied when typing right after Clear', () => {
+    const {router} = renderMain(['/?q=loft']);
+
+    expectCardTitles(['Bright loft near Montmartre', 'Cozy loft by the Seine']);
+
+    fireEvent.click(screen.getByRole('button', {name: 'Clear search'}));
+
+    expect(router.state.location.search).toBe('');
+    expectCardTitles([
+      'Bright loft near Montmartre',
+      'Cozy loft by the Seine',
+      'House in the Latin Quarter',
+    ]);
+
+    typeSearch('x');
+
+    expectCardTitles([
+      'Bright loft near Montmartre',
+      'Cozy loft by the Seine',
+      'House in the Latin Quarter',
+    ]);
+
+    applyPendingSearch();
+
+    expect(router.state.location.search).toBe('?q=x');
+    expectCardTitles([]);
+  });
 });
 
 describe('MainPage: history behaviour', () => {

@@ -27,8 +27,9 @@ export const MAX_REVIEW_TEXT_LENGTH = 300;
 
 export function isReviewFormValid(state: ReviewFormState): boolean {
   const isRatingValid = Number.isInteger(state.rating) && state.rating >= 1 && state.rating <= 5;
+  const textLength = state.text.trim().length;
   const isTextValid =
-    state.text.length >= MIN_REVIEW_TEXT_LENGTH && state.text.length <= MAX_REVIEW_TEXT_LENGTH;
+    textLength >= MIN_REVIEW_TEXT_LENGTH && textLength <= MAX_REVIEW_TEXT_LENGTH;
 
   return isRatingValid && isTextValid;
 }

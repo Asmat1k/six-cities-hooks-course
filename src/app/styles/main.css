@@ -28,7 +28,7 @@
   --tap: 44px;
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   :root {
     --gutter: 24px;
     --header-height: 72px;
@@ -126,6 +126,12 @@ ol {
   min-height: 100vh;
 }
 
+.page__routes {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
 .page__main {
   flex-grow: 1;
 }
@@ -221,7 +227,7 @@ ol {
   color: var(--color-muted);
 }
 
-@media (max-width: 767px) {
+@media (max-width: {{PHONE_MAX_WIDTH}}px) {
   .user-nav__email,
   .user-nav__label {
     display: none;
@@ -442,7 +448,7 @@ ol {
   gap: 16px;
 }
 
-@media (min-width: 560px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .places-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -707,7 +713,7 @@ ol {
   pointer-events: none;
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .toast-region {
     left: auto;
     width: 400px;

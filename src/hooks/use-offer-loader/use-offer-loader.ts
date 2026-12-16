@@ -12,7 +12,6 @@ import {
   selectOfferStatus,
   selectReviews,
   selectReviewsStatus,
-  type OfferRejection,
 } from '@/app/store';
 import {useAppDispatch, useAppSelector} from '@/app/store/hooks';
 import {useOnlineStatus} from '@/hooks/use-online-status/use-online-status';
@@ -127,11 +126,11 @@ export function useOfferLoader(offerId: string): UseOfferLoaderResult {
           return;
         }
 
-        if (action.meta.requestStatus !== 'rejected' || action.meta.aborted || action.meta.condition) {
+        if (!fetchOffer.rejected.match(action) || action.meta.aborted || action.meta.condition) {
           return;
         }
 
-        const rejection = action.payload as OfferRejection | undefined;
+        const rejection = action.payload;
 
         if (rejection?.retriable !== true) {
           return;

@@ -9,8 +9,10 @@ dist
 # Tests
 test-results/
 .playwright-artifacts/
+.playwright-artifacts-сhannels/
 .playwright-browsers/
 playwright-report/
+.pw-xb.tmp.config.ts
 
 # Local caches
 .npm-cache/

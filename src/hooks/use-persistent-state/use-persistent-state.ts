@@ -42,6 +42,10 @@ function parseStoredValue<T>(
 export type SetPersistentValue<T> = (value: T | ((current: T) => T)) => void;
 export type RemovePersistentValue = () => void;
 
+function isValueUpdater<T>(value: T | ((current: T) => T)): value is (current: T) => T {
+  return typeof value === 'function';
+}
+
 export function usePersistentState<T>(
   key: string,
   initialValue: T,
@@ -94,10 +98,9 @@ export function usePersistentState<T>(
             : valueRef.current;
       }
 
-      const resolvedValue =
-        typeof nextValue === 'function'
-          ? (nextValue as (current: T) => T)(currentValue)
-          : nextValue;
+      const resolvedValue = isValueUpdater(nextValue)
+        ? nextValue(currentValue)
+        : nextValue;
 
       valueRef.current = resolvedValue;
 

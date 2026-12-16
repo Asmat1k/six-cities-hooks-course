@@ -1,7 +1,5 @@
-import {useId} from 'react';
-import {useActionState} from 'react';
+import {useActionState, useId} from 'react';
 import {useFormStatus} from 'react-dom';
-import {useEffect, useRef} from 'react';
 import {postReview} from '@/app/store';
 import {useAppDispatch} from '@/app/store/hooks';
 import {useReviewForm} from '@/hooks/use-review-form/use-review-form';
@@ -22,10 +20,10 @@ interface ReviewFormProps {
 }
 
 interface ReviewSubmitResult {
-  posted: boolean;
+  submitted: boolean;
 }
 
-const INITIAL_REVIEW_SUBMIT_RESULT: ReviewSubmitResult = {posted: false};
+const INITIAL_REVIEW_SUBMIT_RESULT: ReviewSubmitResult = {submitted: false};
 
 function SubmitButton({isDisabled}: {isDisabled: boolean}) {
   const {pending} = useFormStatus();
@@ -40,63 +38,25 @@ function SubmitButton({isDisabled}: {isDisabled: boolean}) {
 export function ReviewForm({offerId}: ReviewFormProps) {
   const dispatch = useAppDispatch();
 
-  const formValuesRef = useRef({rating: 0, text: ''});
-
-  const inFlightRequestRef = useRef<Promise<void> | null>(null);
-  const hasActiveSubmissionRef = useRef(false);
-
-  async function submitReviewToServer(): Promise<void> {
-    const {rating, text} = formValuesRef.current;
-    const request: Promise<void> = dispatch(
-      postReview({offerId, comment: text, rating}),
-    ).unwrap().then(() => undefined);
-
-    inFlightRequestRef.current = request;
-    hasActiveSubmissionRef.current = true;
-    await request;
-  }
-
-  const form = useReviewForm(offerId, submitReviewToServer);
-
-  useEffect(() => {
-    formValuesRef.current = {rating: form.rating, text: form.text};
+  const form = useReviewForm(offerId, async ({rating, text}) => {
+    await dispatch(postReview({offerId, comment: text, rating})).unwrap();
   });
 
   async function submitReviewAction(
     previousResult: ReviewSubmitResult,
   ): Promise<ReviewSubmitResult> {
-    if (!hasActiveSubmissionRef.current) {
-      return previousResult;
-    }
+    await form.submit();
 
-    try {
-      await inFlightRequestRef.current;
-      hasActiveSubmissionRef.current = false;
-
-      return {posted: true};
-    } catch {
-      hasActiveSubmissionRef.current = false;
-
-      return {posted: false};
-    }
+    return previousResult;
   }
 
-  const [submitResult, reviewFormAction] = useActionState(
+  const [, reviewFormAction, isActionPending] = useActionState(
     submitReviewAction,
     INITIAL_REVIEW_SUBMIT_RESULT,
   );
 
   const ratingGroupId = useId();
-  const isSubmitting = form.status === 'submitting';
-
-  function handleFormSubmit(_event: React.SyntheticEvent<HTMLFormElement>) {
-    const canSubmit =
-      (form.status === 'editing' || form.status === 'error') && form.isValid;
-
-    if (canSubmit) {
-      form.submit();
-    }
-  }
+  const isSubmitting = isActionPending || form.status === 'submitting';
 
   function handleFormReset(event: React.SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -112,7 +72,6 @@ export function ReviewForm({offerId}: ReviewFormProps) {
     <form
       className="review-form"
       action={reviewFormAction}
-      onSubmit={handleFormSubmit}
       onReset={handleFormReset}
       noValidate
       aria-busy={isSubmitting}
@@ -152,7 +111,6 @@ export function ReviewForm({offerId}: ReviewFormProps) {
         name="review"
         rows={5}
         minLength={MIN_REVIEW_TEXT_LENGTH}
-        maxLength={300}
         placeholder="Tell how was your stay, what you like and what can be improved"
         aria-describedby="review-hint"
         value={form.text}
@@ -170,7 +128,7 @@ export function ReviewForm({offerId}: ReviewFormProps) {
         {form.status === 'error' && form.error !== null ? (
           <p className="form-error" role="alert">{form.error}</p>
         ) : null}
-        {submitResult.posted && form.status === 'success' ? (
+        {form.status === 'success' ? (
           <p className="review-form__hint" role="status">Your review has been posted.</p>
         ) : null}
         <SubmitButton isDisabled={!form.isValid} />

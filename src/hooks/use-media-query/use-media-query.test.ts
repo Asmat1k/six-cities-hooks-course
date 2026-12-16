@@ -19,20 +19,21 @@ function makeMediaQueryList(media: string, defaultMatches: boolean) {
   return (query: string): MediaQueryList => {
     const controller = controllers.get(query) ?? createController(query, defaultMatches);
 
-    return {
+    const legacyListeners = {
+      addListener: (listener: EventListener) => {
+        controller.listeners.add(listener);
+      },
+      removeListener: (listener: EventListener) => {
+        controller.listeners.delete(listener);
+      },
+    };
+
+    const baseList = {
       get matches() {
         return controller.matches;
       },
       media: query,
       onchange: null,
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      addListener: (listener: EventListener) => {
-        controller.listeners.add(listener);
-      },
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      removeListener: (listener: EventListener) => {
-        controller.listeners.delete(listener);
-      },
       addEventListener: (type: string, listener: EventListener) => {
         if (type === 'change') {
           controller.listeners.add(listener);
@@ -45,6 +46,8 @@ function makeMediaQueryList(media: string, defaultMatches: boolean) {
       },
       dispatchEvent: () => false,
     };
+
+    return {...baseList, ...legacyListeners};
   };
 }
 

@@ -10,18 +10,19 @@ if (typeof window.matchMedia !== 'function') {
   window.matchMedia = (query: string): MediaQueryList => {
     const listeners = new Set<EventListener>();
 
-    return {
-      matches: false,
-      media: query,
-      onchange: null,
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
+    const legacyListeners = {
       addListener: (listener: EventListener) => {
         listeners.add(listener);
       },
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
       removeListener: (listener: EventListener) => {
         listeners.delete(listener);
       },
+    };
+
+    const baseList = {
+      matches: false,
+      media: query,
+      onchange: null,
       addEventListener: (type: string, listener: EventListener) => {
         if (type === 'change') {
           listeners.add(listener);
@@ -34,6 +35,8 @@ if (typeof window.matchMedia !== 'function') {
       },
       dispatchEvent: () => false,
     };
+
+    return {...baseList, ...legacyListeners};
   };
 }
 

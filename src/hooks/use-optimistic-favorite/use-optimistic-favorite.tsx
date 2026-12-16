@@ -1,8 +1,14 @@
-import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
+import {createContext, use, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {startTransition, useOptimistic} from 'react';
 import {useNavigate} from 'react-router';
-import {selectAuthInfo, selectFavoriteIds, toggleFavorite} from '@/app/store';
+import {
+  clearFavoriteIntent,
+  selectAuthInfo,
+  selectConfirmedFavoriteIds,
+  setFavoriteIntent,
+  toggleFavorite,
+} from '@/app/store';
 import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
 
 export const FAVORITE_TOGGLE_ERROR_MESSAGE = 'Could not update favorites. Try again';
@@ -136,10 +142,11 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
             break;
           }
 
-          const confirmed = selectFavoriteIds(store.getState()).includes(offerId);
+          const confirmed = selectConfirmedFavoriteIds(store.getState()).includes(offerId);
 
           if (desired === confirmed) {
             desiredRef.current.delete(offerId);
+            dispatch(clearFavoriteIntent(offerId));
             settleWaiters(waitersRef.current, offerId);
             break;
           }
@@ -147,6 +154,7 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
           const result = await dispatch(toggleFavorite({offerId, status: desired}));
 
           if (authorizedRef.current !== authorizedAtStart) {
+            dispatch(clearFavoriteIntent(offerId));
             return;
           }
 
@@ -155,6 +163,7 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
           }
 
           desiredRef.current.delete(offerId);
+          dispatch(clearFavoriteIntent(offerId));
           settleWaiters(waitersRef.current, offerId);
           setError(result.payload?.message ?? FAVORITE_TOGGLE_ERROR_MESSAGE);
           break;
@@ -184,6 +193,7 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
       const next = !current;
 
       desiredRef.current.set(offerId, next);
+      dispatch(setFavoriteIntent({offerId, isFavorite: next}));
       setError(null);
 
       const settled = new Promise<void>((resolve) => {
@@ -202,7 +212,7 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
         await settled;
       });
     },
-    [isAuthorized, navigate, processQueue],
+    [isAuthorized, navigate, processQueue, dispatch, applyOptimisticIntent],
   );
 
   const clearError = useCallback(() => {
@@ -249,18 +259,19 @@ export function useOptimisticFavorite(
   offerId: string,
   confirmedIsFavorite: boolean,
 ): OptimisticFavoriteValue {
-  const context = useContext(OptimisticFavoritesContext);
+  const context = use(OptimisticFavoritesContext);
+  const isAuthorized = useAppSelector((state) => selectAuthInfo(state) !== null);
 
   if (context === null) {
     return {
-      isFavorite: confirmedIsFavorite,
+      isFavorite: isAuthorized && confirmedIsFavorite,
       isPending: false,
       toggle: () => undefined,
     };
   }
 
   const intent: boolean | undefined = context.intents[offerId];
-  const isFavorite = intent ?? confirmedIsFavorite;
+  const isFavorite = isAuthorized ? intent ?? confirmedIsFavorite : false;
 
   return {
     isFavorite,
@@ -276,7 +287,7 @@ export function useOptimisticFavoritesCount(confirmedIds: readonly string[]): nu
 }
 
 export function useFavoriteToggleError(): {error: string | null; clearError: () => void} {
-  const context = useContext(OptimisticFavoritesContext);
+  const context = use(OptimisticFavoritesContext);
 
   return {
     error: context?.error ?? null,

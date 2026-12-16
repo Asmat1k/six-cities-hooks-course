@@ -62,6 +62,65 @@ describe('favorites reducer', () => {
     expect(selectFavoritesList(store.getState())).toEqual([]);
   });
 
+  it('ignores a stale overlapping GET /favorite that fulfills after a newer fetch and a mutation', async () => {
+    const {store, mock} = createTestStore();
+    let resolveStale: (value: [number, OfferPreview[]]) => void = () => undefined;
+    const stalePromise = new Promise<[number, OfferPreview[]]>((resolve) => {
+      resolveStale = resolve;
+    });
+    let calls = 0;
+
+    mock.onGet('/favorite').reply(() => {
+      calls += 1;
+
+      return calls === 1
+        ? stalePromise
+        : Promise.resolve([200, [makeOffer('x', 'Paris')]]);
+    });
+
+    const staleDispatch = store.dispatch(fetchFavorites(undefined));
+
+    await store.dispatch(fetchFavorites(undefined));
+    expect(selectFavoriteIds(store.getState())).toEqual(['x']);
+
+    mock.onPost('/favorite/x/0').reply(200, makeOffer('x', 'Paris', false));
+    await store.dispatch(toggleFavorite({offerId: 'x', status: false}));
+    expect(selectFavoriteIds(store.getState())).toEqual([]);
+
+    resolveStale([200, [makeOffer('x', 'Paris'), makeOffer('y', 'Amsterdam')]]);
+    await staleDispatch;
+
+    expect(selectFavoriteIds(store.getState())).toEqual([]);
+    expect(selectFavoritesList(store.getState())).toEqual([makeOffer('x', 'Paris')]);
+    expect(selectFavoritesStatus(store.getState())).toBe('success');
+  });
+
+  it('ignores a stale overlapping GET /favorite rejection after a newer fetch succeeded', async () => {
+    const {store, mock} = createTestStore();
+    let resolveStale: (value: [number, unknown]) => void = () => undefined;
+    const stalePromise = new Promise<[number, unknown]>((resolve) => {
+      resolveStale = resolve;
+    });
+    let calls = 0;
+
+    mock.onGet('/favorite').reply(() => {
+      calls += 1;
+
+      return calls === 1 ? stalePromise : Promise.resolve([200, [makeOffer('x', 'Paris')]]);
+    });
+
+    const staleDispatch = store.dispatch(fetchFavorites(undefined));
+
+    await store.dispatch(fetchFavorites(undefined));
+    expect(selectFavoritesStatus(store.getState())).toBe('success');
+
+    resolveStale([401, {errorType: 'COMMON_ERROR', message: 'Header Token is not correct.'}]);
+    await staleDispatch;
+
+    expect(selectFavoritesStatus(store.getState())).toBe('success');
+    expect(selectFavoriteIds(store.getState())).toEqual(['x']);
+  });
+
   it('rebuilds the confirmed ids from the loaded catalog flags', async () => {
     const {store, mock} = createTestStore();
     const offers = [makeOffer('1', 'Paris', true), makeOffer('2', 'Amsterdam', false)];

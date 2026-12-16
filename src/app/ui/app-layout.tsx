@@ -6,6 +6,7 @@ import {
   Activity,
   useEffect,
   useLayoutEffect,
+  useCallback,
   useMemo,
   useRef,
   useState,
@@ -17,11 +18,15 @@ import {ViewTransition} from 'react';
 import type {ReactNode} from 'react';
 import {
   checkAuth,
+  fetchNearbyOffers,
   fetchOffers,
+  fetchReviews,
   logout,
+  selectAuthCheckError,
   selectAuthInfo,
   selectFavoriteIds,
   selectIsCheckingAuth,
+  selectCurrentOffer,
   selectNearbyStatus,
   selectOfferStatus,
   selectReviewsStatus,
@@ -38,12 +43,13 @@ import {
   OptimisticFavoritesProvider,
   useOptimisticFavoritesCount,
 } from '@/hooks/use-optimistic-favorite/use-optimistic-favorite';
-import {PageLoader} from '@/shared/ui/page-states/page-states';
+import {PageLoader, RequestError} from '@/shared/ui/page-states/page-states';
 import {Footer} from './footer';
 import {Header} from './header';
 
 const MAIN_PATH = '/';
-const OFFLINE_BANNER_TEXT = 'Нет соединения';
+const OFFLINE_BANNER_TEXT = 'No connection';
+const OFFER_RECOVERY_DELAY_MS = 300;
 
 const ROUTE_ENTER_CLASSES: ViewTransitionClassPerType = {
   'offer-forward': 'vt-route-enter-forward',
@@ -229,13 +235,15 @@ function useScrollPositionMemory(displayed: DisplayedRoute, frozenMainContext: M
 }
 
 function OfferOnlineRecovery() {
+  const dispatch = useAppDispatch();
   const isOnline = useOnlineStatus();
   const location = useLocation();
   const navigation = useNavigation();
-  const {revalidate} = useRevalidator();
+  const {revalidate, state: revalidationState} = useRevalidator();
   const offerStatus = useAppSelector(selectOfferStatus);
   const nearbyStatus = useAppSelector(selectNearbyStatus);
   const reviewsStatus = useAppSelector(selectReviewsStatus);
+  const currentOfferId = useAppSelector((state) => selectCurrentOffer(state)?.id ?? null);
 
   const isOfferLocation = location.pathname.startsWith('/offer/');
   const navigationTargetPath = navigation.state === 'loading' ? navigation.location.pathname : '';
@@ -245,10 +253,45 @@ function OfferOnlineRecovery() {
     offerStatus === 'error' ||
     (offerStatus === 'success' && (nearbyStatus === 'error' || reviewsStatus === 'error'));
 
+  const retryFailedOfferRequests = useCallback(() => {
+    if (offerStatus === 'error') {
+      void revalidate();
+      return;
+    }
+
+    if (currentOfferId === null) {
+      return;
+    }
+
+    if (nearbyStatus === 'error') {
+      void dispatch(fetchNearbyOffers({offerId: currentOfferId}));
+    }
+
+    if (reviewsStatus === 'error') {
+      void dispatch(fetchReviews({offerId: currentOfferId}));
+    }
+  }, [currentOfferId, dispatch, nearbyStatus, offerStatus, revalidate, reviewsStatus]);
+
   const wasOnlineRef = useRef(isOnline);
   const pendingRecoveryKeyRef = useRef<string | null>(null);
+  const recoveryTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (recoveryTimerRef.current !== null) {
+        window.clearTimeout(recoveryTimerRef.current);
+        recoveryTimerRef.current = null;
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
+    if (recoveryTimerRef.current !== null) {
+      window.clearTimeout(recoveryTimerRef.current);
+      recoveryTimerRef.current = null;
+    }
+
     const wasOnline = wasOnlineRef.current;
     wasOnlineRef.current = isOnline;
 
@@ -260,7 +303,15 @@ function OfferOnlineRecovery() {
 
       if (isOfferLocation && hasOfferError) {
         pendingRecoveryKeyRef.current = null;
-        void revalidate();
+
+        if (typeof document.startViewTransition === 'function') {
+          recoveryTimerRef.current = window.setTimeout(() => {
+            recoveryTimerRef.current = null;
+            retryFailedOfferRequests();
+          }, OFFER_RECOVERY_DELAY_MS);
+        } else {
+          retryFailedOfferRequests();
+        }
       }
 
       return;
@@ -282,7 +333,7 @@ function OfferOnlineRecovery() {
 
     if (location.key === pendingKey && isOfferLocation && hasOfferError && isOnline) {
       pendingRecoveryKeyRef.current = null;
-      void revalidate();
+      retryFailedOfferRequests();
       return;
     }
 
@@ -294,7 +345,8 @@ function OfferOnlineRecovery() {
     isNavigatingToOffer,
     navigationTargetKey,
     hasOfferError,
-    revalidate,
+    retryFailedOfferRequests,
+    revalidationState,
   ]);
 
   return null;
@@ -340,14 +392,37 @@ function AppLayoutContent({mainSlot}: {mainSlot?: ReactNode}) {
   }, [dispatch, isAuthorized]);
 
   const isCheckingAuth = useAppSelector(selectIsCheckingAuth);
-  const isSessionKnown = !isCheckingAuth && verifiedToken === readToken();
+  const authCheckError = useAppSelector(selectAuthCheckError);
+  const isSessionKnown =
+    !isCheckingAuth && authCheckError === null && verifiedToken === readToken();
 
   const mainElement =
     mainSlot === undefined ? null : (
-      <RouterLocationContext.Provider value={mainRouterContext}>
+      <RouterLocationContext value={mainRouterContext}>
         {mainSlot}
-      </RouterLocationContext.Provider>
+      </RouterLocationContext>
     );
+
+  const sessionScreen = authCheckError !== null ? (
+    <main className="page__main">
+      <div className="container">
+        <title>Six Cities</title>
+        <RequestError
+          text={authCheckError}
+          onRetry={() => {
+            void dispatch(checkAuth());
+          }}
+        />
+      </div>
+    </main>
+  ) : (
+    <main className="page__main">
+      <div className="container">
+        <title>Six Cities</title>
+        <PageLoader text="Checking your session…" />
+      </div>
+    </main>
+  );
 
   return (
     <>
@@ -369,30 +444,26 @@ function AppLayoutContent({mainSlot}: {mainSlot?: ReactNode}) {
             void dispatch(logout());
           }}
         />
-        <ViewTransition
-          name="route"
-          enter={ROUTE_ENTER_CLASSES}
-          exit={ROUTE_EXIT_CLASSES}
-          update={NO_TRANSITION_CLASSES}
-        >
-          <div className="page__routes">
-            {isSessionKnown ? (
-              <>
-                <Activity mode={isMainDisplayed ? 'visible' : 'hidden'}>
-                  {mainElement}
-                </Activity>
-                {isMainDisplayed ? null : displayed.element}
-              </>
-            ) : (
-              <main className="page__main">
-                <div className="container">
-                  <title>Six Cities</title>
-                  <PageLoader text="Checking your session…" />
+        <div className="page__routes">
+          {isSessionKnown ? (
+            <>
+              <Activity mode={isMainDisplayed ? 'visible' : 'hidden'}>
+                {mainElement}
+              </Activity>
+              <ViewTransition
+                name="route"
+                key={displayed.pathname}
+                enter={ROUTE_ENTER_CLASSES}
+                exit={ROUTE_EXIT_CLASSES}
+                update={NO_TRANSITION_CLASSES}
+              >
+                <div className="page__route">
+                  {isMainDisplayed ? null : displayed.element}
                 </div>
-              </main>
-            )}
-          </div>
-        </ViewTransition>
+              </ViewTransition>
+            </>
+          ) : sessionScreen}
+        </div>
         <Footer />
       </div>
       <ScrollRestoration />

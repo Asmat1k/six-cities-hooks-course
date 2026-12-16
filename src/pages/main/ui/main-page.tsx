@@ -6,6 +6,7 @@ import type {City, OfferPreview} from '@/entities/offer';
 import {OfferCardList} from '@/entities/offer';
 import {CityMap} from '@/shared/ui/city-map/city-map';
 import {useDebouncedCallback} from '@/hooks/use-debounced-callback/use-debounced-callback';
+import {useDebouncedValue} from '@/hooks/use-debounced-value/use-debounced-value';
 import {useUrlState} from '@/hooks/use-url-state/use-url-state';
 import {useMediaQuery} from '@/hooks/use-media-query/use-media-query';
 import {usePagedList} from '@/hooks/use-paged-list/use-paged-list';
@@ -101,7 +102,16 @@ export function MainPage({
   const [appliedQuery, setQuery] = useUrlState('q', '', parseSearchQuery);
 
   const [pendingText, setPendingText] = useState<string | null>(null);
+  const [inputEpoch, setInputEpoch] = useState(0);
   const searchText = pendingText ?? appliedQuery;
+  const searchDebounceKey = `${String(inputEpoch)}|${searchText}`;
+  const debouncedSearchKey = useDebouncedValue(searchDebounceKey, SEARCH_DEBOUNCE_MS);
+  const currentDebouncePrefix = `${String(inputEpoch)}|`;
+  const debouncedSearchText = debouncedSearchKey.startsWith(currentDebouncePrefix)
+    ? debouncedSearchKey.slice(currentDebouncePrefix.length)
+    : null;
+  const filterQuery =
+    pendingText === null || debouncedSearchText === null ? appliedQuery : debouncedSearchText;
   const [activeOfferId, setActiveOfferId] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
 
@@ -115,6 +125,7 @@ export function MainPage({
     function handlePopState() {
       applySearch.cancel();
       setPendingText(null);
+      setInputEpoch((epoch) => epoch + 1);
     }
 
     window.addEventListener('popstate', handlePopState);
@@ -130,16 +141,20 @@ export function MainPage({
   if (seenLocation !== location) {
     setSeenLocation(location);
 
-    if (navigationType === NavigationType.Pop && pendingText !== null) {
-      setPendingText(null);
+    if (navigationType === NavigationType.Pop) {
+      if (pendingText !== null) {
+        setPendingText(null);
+      }
+
+      setInputEpoch((epoch) => epoch + 1);
     }
   }
 
-  const visibleOffers = selectVisibleOffers(offers, appliedQuery, sortValue);
+  const visibleOffers = selectVisibleOffers(offers, filterQuery, sortValue);
 
   const mapPoints = selectMapPoints(offers);
 
-  const listResetKey = `${displayedCity.name}|${sortValue}|${appliedQuery}|${visibleOffers
+  const listResetKey = `${displayedCity.name}|${sortValue}|${filterQuery}|${visibleOffers
     .map((offer) => offer.id)
     .join(',')}`;
   const {visibleItems, hasMore, portionsCount, observeSentinel} = usePagedList(
@@ -181,12 +196,15 @@ export function MainPage({
     if (event.key === 'Enter') {
       event.preventDefault();
       applySearch.flush();
+      setPendingText(null);
+      setInputEpoch((epoch) => epoch + 1);
     }
   }
 
   function handleSearchClear() {
     applySearch.cancel();
     setPendingText(null);
+    setInputEpoch((epoch) => epoch + 1);
     setQuery(undefined, {replace: true, preventScrollReset: true});
   }
 

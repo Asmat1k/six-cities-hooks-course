@@ -25,7 +25,7 @@ const neverResolvingSubmit: SubmitReview = () =>
 
 function submitAndFlush(result: {current: ReturnType<typeof useReviewForm>}): Promise<void> {
   return act(() => {
-    result.current.submit();
+    void result.current.submit();
     return Promise.resolve();
   });
 }
@@ -93,7 +93,7 @@ describe('useReviewForm', () => {
     });
 
     act(() => {
-      result.current.submit();
+      void result.current.submit();
     });
     expect(result.current.status).toBe('submitting');
     expect(result.current.isValid).toBe(true);
@@ -120,8 +120,8 @@ describe('useReviewForm', () => {
     });
 
     act(() => {
-      result.current.submit();
-      result.current.submit();
+      void result.current.submit();
+      void result.current.submit();
     });
 
     expect(submitReview).toHaveBeenCalledTimes(1);
@@ -141,7 +141,7 @@ describe('useReviewForm', () => {
     });
 
     act(() => {
-      result.current.submit();
+      void result.current.submit();
     });
 
     expect(result.current.status).toBe('editing');
@@ -220,7 +220,7 @@ describe('useReviewForm', () => {
     });
 
     act(() => {
-      result.current.submit();
+      void result.current.submit();
     });
 
     act(() => {

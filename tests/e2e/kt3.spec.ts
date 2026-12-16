@@ -106,7 +106,7 @@ test.describe('KT3 @kt3', () => {
 
     await page.context().setOffline(true);
     await expect(page.locator('.offline-bar')).toBeVisible();
-    await expect(page.locator('.offline-bar')).toHaveText('Нет соединения');
+    await expect(page.locator('.offline-bar')).toHaveText('No connection');
 
     await page.context().setOffline(false);
     await expect(page.locator('.offline-bar')).toHaveCount(0);

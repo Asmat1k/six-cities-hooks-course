@@ -13,7 +13,7 @@ const failedState: UseReviewFormResult = {
   isValid: true,
   setRating: () => undefined,
   setText: () => undefined,
-  submit: () => undefined,
+  submit: () => Promise.resolve(false),
 };
 
 vi.mock('@/hooks/use-review-form/use-review-form', () => ({

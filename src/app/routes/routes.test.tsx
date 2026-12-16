@@ -3,7 +3,7 @@ import {RouterProvider, createMemoryRouter} from 'react-router';
 import {act, render, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import MockAdapter from 'axios-mock-adapter';
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from 'vitest';
 import {getAppRoutes} from './routes';
 import {resetMainHistory} from '@/app/ui/main-history';
 import type {Offer, OfferPreview} from '@/entities/offer';
@@ -304,7 +304,7 @@ describe('routes: signed-in mode (token + GET /login 200)', () => {
     expect(favoritePosts[0].url).toContain('/favorite/2/0');
   });
 
-  it('keeps the favorite card in the visible list until a delayed remove confirms (M5)', async () => {
+  it('removes the favorite card and lowers the counter immediately while a delayed remove is pending (M5)', async () => {
     const favorites = getFavoriteOffers();
 
     mock.onGet('/favorite').reply(200, favorites);
@@ -323,16 +323,16 @@ describe('routes: signed-in mode (token + GET /login 200)', () => {
 
     await userEvent.click(screen.getAllByRole('button', {name: 'Remove from favorites'})[0]);
 
-    expect(screen.getByRole('button', {name: 'Add to favorites'})).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.queryByRole('link', {name: 'Wood and stone place'})).toBeInTheDocument();
-    expect(screen.getByLabelText('В избранном: 2')).toBeInTheDocument();
+    expect(screen.queryByRole('link', {name: 'Wood and stone place'})).not.toBeInTheDocument();
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByLabelText('В избранном: 1')).toBeInTheDocument();
 
     resolveRemove([200, {...favorites[0], isFavorite: false}]);
 
     await waitFor(() => {
-      expect(screen.queryByRole('link', {name: 'Wood and stone place'})).not.toBeInTheDocument();
+      expect(screen.getAllByRole('article')).toHaveLength(1);
     });
-    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.queryByRole('link', {name: 'Wood and stone place'})).not.toBeInTheDocument();
     expect(screen.getByLabelText('В избранном: 1')).toBeInTheDocument();
   });
 
@@ -539,7 +539,7 @@ async function sleep(ms: number): Promise<void> {
 }
 
 describe('routes: H7 portions with M6 Activity and H11 offline', () => {
-  let scrollToSpy: ReturnType<typeof vi.spyOn>;
+  let scrollToSpy: MockInstance<typeof window.scrollTo>;
 
   const PARIS_OFFERS = makeCityOffers('Paris', 32, 'p');
   const AMSTERDAM_OFFERS = makeCityOffers('Amsterdam', 20, 'a');
@@ -705,7 +705,7 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     renderRoute(`/offer/${offer.id}`);
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(screen.getByText('Нет соединения')).toBeInTheDocument();
+    expect(screen.getByText('No connection')).toBeInTheDocument();
 
     mock.resetHandlers();
     mockFullOfferApi(offer);
@@ -713,7 +713,7 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     setRouteOnline(true);
 
     expect(await screen.findByRole('heading', {level: 1, name: offer.title})).toBeInTheDocument();
-    expect(screen.queryByText('Нет соединения')).not.toBeInTheDocument();
+    expect(screen.queryByText('No connection')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -723,13 +723,13 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
 
     await screen.findByRole('heading', {name: '32 places to stay in Paris'});
 
-    expect(screen.queryByText('Нет соединения')).not.toBeInTheDocument();
+    expect(screen.queryByText('No connection')).not.toBeInTheDocument();
 
     setRouteOnline(false);
-    expect(screen.getByText('Нет соединения')).toBeInTheDocument();
+    expect(screen.getByText('No connection')).toBeInTheDocument();
 
     setRouteOnline(true);
-    expect(screen.queryByText('Нет соединения')).not.toBeInTheDocument();
+    expect(screen.queryByText('No connection')).not.toBeInTheDocument();
   });
 });
 

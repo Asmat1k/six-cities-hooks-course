@@ -1,4 +1,5 @@
 import {expect, test, type Page} from '@playwright/test';
+import {installSixCitiesFixtures} from './fixtures';
 
 const RECENT_KEY = 'six-cities-recent';
 
@@ -63,7 +64,7 @@ test.describe('KT-4 recently viewed @kt4', () => {
     await gridCards(page).nth(1).locator('.place-card__title a').click();
     await expect(page.getByRole('heading', {level: 1, name: second})).toBeVisible();
     await page.goBack();
-    expect(await titlesInSection(page)).toEqual([second, third, first]);
+    await expect.poll(() => titlesInSection(page)).toEqual([second, third, first]);
 
     const stored = await page.evaluate<string[], string>(
       (key) => JSON.parse(localStorage.getItem(key) ?? 'null') as string[],
@@ -92,7 +93,7 @@ test.describe('KT-4 recently viewed @kt4', () => {
     );
 
     expect(stored).toHaveLength(4);
-    expect(await titlesInSection(page)).toEqual([titles[4], titles[3], titles[2], titles[1]]);
+    await expect.poll(() => titlesInSection(page)).toEqual([titles[4], titles[3], titles[2], titles[1]]);
 
     await page.reload();
     await openMain(page);
@@ -174,5 +175,44 @@ test.describe('KT-4 loader revalidation @kt4', () => {
     await page.waitForTimeout(1_500);
 
     expect(requests()).toBe(1);
+  });
+
+  test('H11: scheduled section-recovery timer is cancelled when leaving the offer (#82)', async ({page}) => {
+    let failComments = true;
+    let commentsCount = 0;
+
+    await installSixCitiesFixtures(page);
+    await page.route('**/six-cities/comments/p1', (route) => {
+      commentsCount += 1;
+
+      if (failComments) {
+        return route.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({errorType: 'COMMON_ERROR', message: 'boom', details: []}),
+        });
+      }
+
+      return route.fallback();
+    });
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', {name: '4 places to stay in Paris'})).toBeVisible();
+
+    await setPageOffline(page, true);
+    await gridCards(page).first().locator('.place-card__title a').click();
+    await expect(page.getByRole('heading', {level: 1, name: 'Bright loft near Montmartre'})).toBeVisible({timeout: 15_000});
+    await expect(page.getByRole('alert')).toBeVisible({timeout: 15_000});
+    const failedAttempts = commentsCount;
+
+    expect(failedAttempts).toBe(1);
+
+    failComments = false;
+    await setPageOffline(page, false);
+    await page.getByRole('link', {name: 'Шесть городов - на главную'}).first().click();
+    await expect(page.getByRole('heading', {name: '4 places to stay in Paris'})).toBeVisible({timeout: 15_000});
+
+    await page.waitForTimeout(900);
+    expect(commentsCount).toBe(failedAttempts);
   });
 });

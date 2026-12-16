@@ -1,4 +1,5 @@
 import {expect, test, type Page} from '@playwright/test';
+import {installSixCitiesFixtures, seedDemoSession} from './fixtures';
 
 const SEARCH_DELAY_MS = 400;
 const API_URL_PATTERN = '**/api-maps.yandex.ru/v3/**';
@@ -29,6 +30,10 @@ async function countApiRequests(page: Page): Promise<number> {
 }
 
 test.describe('KT2 @kt2-no-key', () => {
+  test.beforeEach(async ({page}) => {
+    await installSixCitiesFixtures(page);
+  });
+
   test('sort pushes history, search replaces it, Back and Forward restore the state', async ({page}) => {
     await page.goto('/');
 
@@ -387,6 +392,7 @@ function readMapMarkerTags(): (number | undefined)[] {
 
 test.describe('KT2 @kt2-map-mock', () => {
   test.beforeEach(async ({page}) => {
+    await installSixCitiesFixtures(page);
     await page.route(API_URL_PATTERN, (route) =>
       route.fulfill({contentType: 'application/javascript', body: MAP_STUB_SCRIPT}),
     );
@@ -531,6 +537,10 @@ test.describe('KT2 @demo', () => {
     const context = await browser.newContext();
     const tabA = await context.newPage();
     const tabB = await context.newPage();
+    await installSixCitiesFixtures(tabA, {authorized: true});
+    await installSixCitiesFixtures(tabB, {authorized: true});
+    await seedDemoSession(tabA);
+    await seedDemoSession(tabB);
 
     try {
       await tabA.goto('/offer/1');

@@ -14,6 +14,21 @@ import {
 } from '@/app/store';
 import {API_SERVER_UNAVAILABLE_MESSAGE} from '@/shared/api/api-errors';
 
+class RouteResponseError extends Error {
+  readonly status: number;
+  readonly statusText: string;
+  readonly data: unknown;
+  readonly internal = false;
+
+  constructor(data: unknown, init: {status: number; statusText: string}) {
+    super(typeof data === 'string' ? data : init.statusText);
+    this.name = 'RouteResponseError';
+    this.status = init.status;
+    this.statusText = init.statusText;
+    this.data = data;
+  }
+}
+
 export interface OfferLoaderData {
   offerId: string;
   offer: Offer;
@@ -62,12 +77,10 @@ export function createOfferLoader(store: AppStore) {
         const rejection: OfferRejection | undefined = offerResult.payload;
 
         if (rejection?.kind === 'not-found') {
-          // eslint-disable-next-line @typescript-eslint/only-throw-error
-          throw new Response(rejection.message, {status: 404, statusText: 'Not Found'});
+          throw new RouteResponseError(rejection.message, {status: 404, statusText: 'Not Found'});
         }
 
-        // eslint-disable-next-line @typescript-eslint/only-throw-error
-        throw new Response(rejection?.message ?? API_SERVER_UNAVAILABLE_MESSAGE, {
+        throw new RouteResponseError(rejection?.message ?? API_SERVER_UNAVAILABLE_MESSAGE, {
           status: 503,
           statusText: 'Service Unavailable',
         });

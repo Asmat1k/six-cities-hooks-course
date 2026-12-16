@@ -252,9 +252,15 @@ const offerSlice = createSlice({
         state.reviews = [action.payload, ...state.reviews];
       })
       .addCase(toggleFavorite.fulfilled, (state, action) => {
-        if (state.offer !== null && state.offer.id === action.payload.offerId) {
-          state.offer.isFavorite = action.payload.isFavorite;
+        const {offerId, isFavorite} = action.payload;
+
+        if (state.offer !== null && state.offer.id === offerId) {
+          state.offer.isFavorite = isFavorite;
         }
+
+        state.nearby = state.nearby.map((offer) =>
+          offer.id === offerId ? {...offer, isFavorite} : offer,
+        );
       });
   },
 });

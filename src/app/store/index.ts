@@ -14,6 +14,7 @@ export {
   selectIsCheckingAuth,
   selectVerifiedToken,
   selectLoginError,
+  selectAuthCheckError,
   AUTH_LOGIN_ERROR_MESSAGE,
 } from './auth-slice';
 export type {AuthState, LoginCredentials, SessionCheckResult} from './auth-slice';
@@ -38,6 +39,9 @@ export {
   favoritesReducer,
   fetchFavorites,
   toggleFavorite,
+  setFavoriteIntent,
+  clearFavoriteIntent,
+  selectConfirmedFavoriteIds,
   selectFavoriteIds,
   selectFavoritesList,
   selectFavoritesStatus,

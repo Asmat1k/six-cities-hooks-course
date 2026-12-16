@@ -130,7 +130,7 @@ afterEach(() => {
 });
 
 describe('useOptimisticFavorite', () => {
-  it('icon is optimistic while the count stays Redux-confirmed until POST settles (M5)', async () => {
+  it('icon and count are optimistic from Redux before POST settles (M5)', async () => {
     let resolvePost: (value: [number, unknown]) => void = () => undefined;
     testStore.mock.onPost('/favorite/1/1').reply(
       () => new Promise((resolve) => {
@@ -145,7 +145,7 @@ describe('useOptimisticFavorite', () => {
     await userEvent.click(button);
 
     expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('count')).toHaveTextContent('0');
+    expect(screen.getByTestId('count')).toHaveTextContent('1');
 
     resolvePost([201, makeOffer('1')]);
     await waitFor(() => {
@@ -166,7 +166,7 @@ describe('useOptimisticFavorite', () => {
     await userEvent.click(button);
 
     expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('count')).toHaveTextContent('0');
+    expect(screen.getByTestId('count')).toHaveTextContent('1');
 
     await waitFor(() => {
       expect(button).toHaveAttribute('aria-pressed', 'false');
@@ -180,7 +180,7 @@ describe('useOptimisticFavorite', () => {
     });
   });
 
-  it('keeps the /favorites list Redux-confirmed while a delayed toggle POST is pending (M5)', async () => {
+  it('updates the displayed favorites list from Redux while a delayed toggle POST is pending (M5)', async () => {
     let resolvePost: (value: [number, unknown]) => void = () => undefined;
     testStore.mock.onPost('/favorite/1/1').reply(
       () => new Promise((resolve) => {
@@ -195,7 +195,7 @@ describe('useOptimisticFavorite', () => {
     await userEvent.click(button);
 
     expect(button).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('list')).toHaveTextContent('none');
+    expect(screen.getByTestId('list')).toHaveTextContent('1');
 
     resolvePost([201, makeOffer('1')]);
     await waitFor(() => {

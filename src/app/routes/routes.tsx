@@ -19,6 +19,7 @@ import {LoginPage} from '@/pages/login';
 import {MainPage, parseSortValue} from '@/pages/main';
 import {NotFoundPage} from '@/pages/not-found';
 import {OfferPage} from '@/pages/offer';
+import type {OfferPreview} from '@/entities/offer';
 import {AppLayout} from '@/app/ui/app-layout';
 import {readMainSnapshot, saveMainViewDetails, type MainHistorySnapshot} from '@/app/ui/main-history';
 import {createOfferLoader, type OfferLoaderData} from './offer-loader';
@@ -334,12 +335,18 @@ function FavoritesRoute() {
   const favoriteIds = useAppSelector(selectFavoriteIds);
   const list = useAppSelector(selectFavoritesList);
   const status = useAppSelector(selectFavoritesStatus);
+  const catalogOffers = useAppSelector(selectOffers);
 
   useEffect(() => {
     void dispatch(fetchFavorites());
   }, [dispatch]);
 
-  const visibleOffers = selectVisibleFavoriteOffers(list, favoriteIds);
+  const listedIds = new Set(list.map((offer) => offer.id));
+  const missingOffers = favoriteIds
+    .filter((offerId) => !listedIds.has(offerId))
+    .map((offerId) => catalogOffers.find((offer) => offer.id === offerId))
+    .filter((offer): offer is OfferPreview => offer !== undefined);
+  const visibleOffers = selectVisibleFavoriteOffers([...list, ...missingOffers], favoriteIds);
 
   if (status === 'idle' || status === 'loading') {
     return (

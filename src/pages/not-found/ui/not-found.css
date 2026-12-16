@@ -8,7 +8,7 @@
   text-align: center;
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .not-found {
     padding-top: 72px;
     padding-bottom: 96px;
@@ -21,7 +21,7 @@
   margin-bottom: 8px;
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .not-found__image {
     width: 260px;
   }
@@ -73,7 +73,7 @@
   color: var(--color-primary);
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .not-found__title {
     font-size: 28px;
   }

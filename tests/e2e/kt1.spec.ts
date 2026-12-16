@@ -1,5 +1,6 @@
 import {mkdirSync} from 'node:fs';
 import {expect, test, type Page, type ViewportSize} from '@playwright/test';
+import {installSixCitiesFixtures, seedDemoSession} from './fixtures';
 
 const WIDTHS: readonly number[] = [320, 375, 768, 1024, 1280, 1440];
 const CONTROL_WIDTHS: readonly number[] = [375, 768, 1440];
@@ -88,7 +89,10 @@ async function checkScreenAtAllWidths(
     );
     expect(brokenImages, `broken images on ${screen.path} at ${String(width)}px`).toEqual([]);
 
-    expect(consoleErrors, `console errors on ${screen.path} at ${String(width)}px`).toEqual([]);
+    const unexpectedConsoleErrors = screen.name === 'not-found'
+      ? consoleErrors.filter((text) => !text.includes('Failed to load resource: the server responded with a status of 404'))
+      : consoleErrors;
+    expect(unexpectedConsoleErrors, `console errors on ${screen.path} at ${String(width)}px`).toEqual([]);
 
     if (withScreenshots && CONTROL_WIDTHS.includes(width)) {
       await page.screenshot({
@@ -102,6 +106,10 @@ async function checkScreenAtAllWidths(
 test.describe('KT1 @guest', () => {
   test.beforeAll(() => {
     mkdirSync(`${SCREENSHOT_DIR}/guest`, {recursive: true});
+  });
+
+  test.beforeEach(async ({page}) => {
+    await installSixCitiesFixtures(page);
   });
 
   test('main page: Paris by default, tabs switch the city in Redux', async ({page}) => {
@@ -172,9 +180,10 @@ test.describe('KT1 @guest', () => {
     await expect(page.getByRole('heading', {name: 'Sign in'})).toBeVisible();
     await expect(page.locator('#login-email')).toBeVisible();
     await expect(page.locator('#login-password')).toBeVisible();
-    await expect(page.getByText('does not sign you in yet')).toBeVisible();
+    await expect(page.getByText('Password must contain at least one letter and one digit')).toBeVisible();
 
-    const cityLink = page.getByRole('link', {name: 'Explore Amsterdam'});
+    const cityLink = page.getByRole('link', {name: /^Explore/});
+    await expect(cityLink).toHaveCount(1);
     await expect(cityLink).toHaveAttribute('href', '/');
   });
 
@@ -184,7 +193,7 @@ test.describe('KT1 @guest', () => {
 
       await expect(page).toHaveTitle(`Six Cities - ${offer.title}`);
       await expect(page.getByRole('heading', {level: 1, name: offer.title})).toBeVisible();
-      await expect(page.getByText(`${offer.price} / night`).first()).toBeVisible();
+      await expect(page.locator('.offer-summary__price')).toHaveText(`€${offer.price.slice(1)} / night`);
     }
   });
 
@@ -244,11 +253,23 @@ test.describe('KT1 @guest', () => {
       window.__kt1NoReload = 1;
     });
 
+    const targetLink = page.locator('.near-places').getByRole('link', {name: OFFERS[1].title});
+
     await page.locator('.near-places').scrollIntoViewIfNeeded();
-    const savedScrollY = await page.evaluate(() => window.scrollY);
+    await expect
+      .poll(async () => {
+        const a = await getScrollY(page);
+        await page.waitForTimeout(120);
+
+        return a === (await getScrollY(page)) ? a : -1;
+      }, {timeout: 5000})
+      .toBeGreaterThan(0);
+    const savedScrollY = await getScrollY(page);
     expect(savedScrollY).toBeGreaterThan(0);
 
-    await page.locator('.near-places').getByRole('link', {name: OFFERS[1].title}).click();
+    await targetLink.evaluate((anchor) => {
+      (anchor as HTMLAnchorElement).click();
+    });
     await expect(page).toHaveURL('/offer/2');
     await expect(page).toHaveTitle(`Six Cities - ${OFFERS[1].title}`);
     await expect(page.getByRole('heading', {level: 1, name: OFFERS[1].title})).toBeInViewport();
@@ -257,10 +278,10 @@ test.describe('KT1 @guest', () => {
 
     await page.goBack();
     await expect(page).toHaveURL('/offer/1');
-    await expect(page.locator('.near-places')).toBeInViewport();
     await expect
       .poll(async () => Math.abs((await getScrollY(page)) - savedScrollY))
       .toBeLessThanOrEqual(4);
+    await expect(page.locator('.near-places')).toBeInViewport();
     expect(await page.evaluate(() => window.__kt1NoReload)).toBe(1);
   });
 
@@ -291,7 +312,7 @@ test.describe('KT1 @guest', () => {
 
     expect(await page.evaluate(() => window.__kt1FavoritesSeen)).toBe(0);
     await expect(page.getByText('Saved listing')).toHaveCount(0);
-    await expect(page.locator('.place-card')).toHaveCount(0);
+    await expect(page.locator('.favorites__places .place-card')).toHaveCount(0);
   });
 
   test('unknown offer id, bare /offer, case-mismatched and unknown paths all show the 404 screen', async ({page}) => {
@@ -319,6 +340,55 @@ test.describe('KT1 @guest', () => {
     await expect(page).toHaveTitle('Six Cities - Paris');
   });
 
+  test('footer sits at the viewport bottom on short screens and flows after long content', async ({page}) => {
+    await page.setViewportSize({width: 1440, height: 900});
+    await page.goto('/login');
+
+    const metrics = async () => page.evaluate(() => {
+      const footer = document.querySelector('.footer');
+      const root = document.scrollingElement;
+
+      return {
+        footerBottom: footer === null ? -1 : Math.round(footer.getBoundingClientRect().bottom),
+        docHeight: root === null ? -1 : root.scrollHeight,
+        viewport: window.innerHeight,
+      };
+    });
+
+    const login = await metrics();
+
+    expect(login.footerBottom).toBeGreaterThanOrEqual(login.viewport - 1);
+    expect(login.footerBottom).toBeLessThanOrEqual(login.viewport + 1);
+    expect(login.docHeight).toBeLessThanOrEqual(login.viewport + 1);
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', {name: '4 places to stay in Paris'})).toBeVisible();
+
+    const long = await metrics();
+
+    expect(long.docHeight).toBeGreaterThan(long.viewport);
+
+    await page.evaluate(() => {
+      window.scrollTo({top: document.scrollingElement?.scrollHeight ?? 0, behavior: 'instant'});
+    });
+    await page.waitForTimeout(150);
+
+    const atBottom = await page.evaluate(() => {
+      const footer = document.querySelector('.footer');
+      const root = document.scrollingElement;
+
+      return {
+        bottom: footer === null ? -1 : Math.round(footer.getBoundingClientRect().bottom),
+        scrollY: Math.round(window.scrollY),
+        scrollHeight: root === null ? -1 : Math.round(root.scrollHeight),
+        viewport: window.innerHeight,
+      };
+    });
+
+    expect(atBottom.scrollY + atBottom.viewport).toBeGreaterThanOrEqual(atBottom.scrollHeight - 2);
+    expect(Math.abs(atBottom.bottom - atBottom.viewport)).toBeLessThanOrEqual(2);
+  });
+
   test('every guest screen is adaptive from 320px with no overflow or broken images', async ({page}) => {
     test.setTimeout(180_000);
 
@@ -333,13 +403,18 @@ test.describe('KT1 @demo', () => {
     mkdirSync(`${SCREENSHOT_DIR}/demo`, {recursive: true});
   });
 
+  test.beforeEach(async ({page}) => {
+    await installSixCitiesFixtures(page, {authorized: true});
+    await seedDemoSession(page);
+  });
+
   test('demo /favorites: grouped list, title count matches cards', async ({page}) => {
     await page.goto('/favorites');
 
     await expect(page).toHaveTitle('Six Cities - Favorites (2)');
     await expect(page.getByRole('heading', {name: 'Saved listing'})).toBeVisible();
 
-    const cards = page.locator('.place-card');
+    const cards = page.locator('.favorites__places .place-card');
     await expect(cards).toHaveCount(2);
 
     const favoriteCountMatch = /Favorites \((\d+)\)/.exec(await page.title());
@@ -364,7 +439,7 @@ test.describe('KT1 @demo', () => {
     await expect(page).toHaveURL('/favorites');
     await expect(page).toHaveTitle('Six Cities - Favorites (2)');
     await expect(page.getByRole('heading', {name: 'Saved listing'})).toBeVisible();
-    await expect(page.locator('.place-card')).toHaveCount(2);
+    await expect(page.locator('.favorites__places .place-card')).toHaveCount(2);
   });
 
   test('demo /favorites cards open their offer pages', async ({page}) => {

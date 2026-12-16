@@ -10,7 +10,7 @@
   line-height: 1.25;
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .favorites {
     padding-top: 32px;
     padding-bottom: 64px;
@@ -69,7 +69,7 @@
   gap: 16px;
 }
 
-@media (max-width: 767px) {
+@media (max-width: {{PHONE_MAX_WIDTH}}px) {
   .favorites .place-card--row {
     flex-direction: column;
   }
@@ -85,7 +85,7 @@
   }
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .favorites__places {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -96,7 +96,7 @@
   }
 }
 
-@media (min-width: 1144px) {
+@media (min-width: {{DESKTOP_MIN_WIDTH}}px) {
   .favorites__group {
     padding: 32px 0;
   }
@@ -126,7 +126,7 @@
   margin-top: 12px;
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .favorites--empty {
     padding-top: 64px;
     padding-bottom: 96px;

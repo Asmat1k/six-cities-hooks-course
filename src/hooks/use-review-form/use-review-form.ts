@@ -38,7 +38,7 @@ export function submitReviewStub(): Promise<void> {
   });
 }
 
-export type SubmitReview = () => Promise<void>;
+export type SubmitReview = (values: ReviewDraft) => Promise<void>;
 
 export interface UseReviewFormResult {
   rating: number;
@@ -48,7 +48,7 @@ export interface UseReviewFormResult {
   isValid: boolean;
   setRating: (rating: number) => void;
   setText: (text: string) => void;
-  submit: () => void;
+  submit: () => Promise<boolean>;
 }
 
 function draftToState(draft: ReviewDraft): ReviewFormState {
@@ -73,6 +73,7 @@ export function useReviewForm(offerId: string, submitReview: SubmitReview = subm
   const isSubmittingRef = useRef(false);
 
   const isLocalEditRef = useRef(false);
+  const isDraftRemovalRef = useRef(false);
 
   function applyLocalEdit(action: ReviewFormAction) {
     const next = reviewFormReducer(state, action);
@@ -87,6 +88,11 @@ export function useReviewForm(offerId: string, submitReview: SubmitReview = subm
 
   useEffect(() => {
     if (isLocalEditRef.current) {
+      return;
+    }
+
+    if (isDraftRemovalRef.current) {
+      isDraftRemovalRef.current = false;
       return;
     }
 
@@ -106,29 +112,34 @@ export function useReviewForm(offerId: string, submitReview: SubmitReview = subm
     setDraft({rating: state.rating, text: state.text});
   }, [state, setDraft]);
 
-  const submit = useCallback(() => {
+  const submit = useCallback((): Promise<boolean> => {
     if (isSubmittingRef.current) {
-      return;
+      return Promise.resolve(false);
     }
 
     const canSubmit = state.status === 'editing' || state.status === 'error';
 
     if (!canSubmit || !isReviewFormValid(state)) {
-      return;
+      return Promise.resolve(false);
     }
 
     isSubmittingRef.current = true;
     dispatch({type: 'SUBMIT'});
 
-    submitReview()
+    return submitReview({rating: state.rating, text: state.text.trim()})
       .then(() => {
         isSubmittingRef.current = false;
+        isDraftRemovalRef.current = true;
         removeDraft();
         dispatch({type: 'SUBMIT_SUCCESS'});
+
+        return true;
       })
       .catch(() => {
         isSubmittingRef.current = false;
         dispatch({type: 'SUBMIT_FAILURE', error: 'Something went wrong while sending your review. Please try again.'});
+
+        return false;
       });
   }, [state, submitReview, removeDraft]);
 
