@@ -4,20 +4,6 @@ import type {OfferPreview} from '../model/domain';
 import {Rating} from '@/shared/ui/rating/rating';
 import {useOptimisticFavorite} from '@/hooks/use-optimistic-favorite/use-optimistic-favorite';
 
-// Карточка предложения из вёрстки (markup/main.html). Данные - только через
-// props; карточка переиспользуется на главной, в избранном и на странице
-// предложения. Вариант `row` - компактная карточка для избранного: кнопка
-// «Избранное» в ней, как в вёрстке, прямой потомок карточки, а не обёртки фото.
-//
-// Этап 4: главная передаёт onActiveChange - карточка сообщает свой id при
-// наведении И при фокусе с клавиатуры (PROJECT.md, 10.2: подсветка маркера
-// должна срабатывать и без мыши). isActive ставит класс --active: он
-// подсвечивает карточку и служит для карты (H5) оранжевым маркером.
-//
-// Этап 8: закладка живая - через оптимистичный слой H9. Иконка меняется
-// мгновенно; подтверждённый флаг приходит из Redux (offer.isFavorite
-// обновляется срезом каталога по ответу POST /favorite).
-
 interface OfferCardProps {
   offer: OfferPreview;
   variant?: 'grid' | 'row';

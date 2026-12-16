@@ -2,10 +2,6 @@ import {describe, expect, it} from 'vitest';
 import type {OfferPreview} from '@/entities/offer';
 import {CITIES, CITY_NAMES, getNearbyOffers, getOffers} from './offers';
 
-// Форма моков предложений (КТ2): «соседи» - краткие OfferPreview того же
-// города без полных данных; предложения раскиданы по всем шести городам ТЗ,
-// амстердамские ID - по-прежнему 1-4.
-
 describe('offer mocks', () => {
   it('provide preview-shaped nearby offers of the same city', () => {
     const previews: OfferPreview[] = getNearbyOffers('1');
@@ -25,9 +21,6 @@ describe('offer mocks', () => {
   });
 
   it('give every offer exactly three unique same-city neighbors without itself', () => {
-    // Страница предложения показывает трёх соседей (PROJECT.md, 4.4) -
-    // инвариант держится для каждого мока: в каждом городе не меньше
-    // четырёх предложений.
     for (const offer of getOffers()) {
       const nearby = getNearbyOffers(offer.id);
       const nearbyIds = nearby.map((preview) => preview.id);

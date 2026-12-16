@@ -3,11 +3,6 @@ import type {OfferPreview} from '@/entities/offer';
 import {OfferCardList} from '@/entities/offer';
 import {selectFavoriteCityGroups} from '../model/favorites-selectors';
 
-// Избранное из вёрстки (markup/favorites.html): список сгруппирован по
-// городам, карточка та же, что на главной, но в компактном варианте `row`.
-// Группировка - мемоизированный селектор модели (этап 9); удаление
-// происходит кнопкой на карточке (H9), страница только показывает данные.
-
 interface FavoritesListProps {
   offers: OfferPreview[];
 }

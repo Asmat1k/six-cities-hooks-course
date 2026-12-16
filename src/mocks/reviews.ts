@@ -1,7 +1,3 @@
-// Моки отзывов для страницы предложения (КТ1, этапы 1-3).
-// Настоящий GET /comments/{offerId} появится на этапе 7. Тип Review -
-// через публичный API сущности offer (FSD).
-
 import type {Review} from '@/entities/offer';
 
 const REVIEWS_BY_OFFER_ID: Record<string, Review[]> = {
@@ -135,7 +131,6 @@ const REVIEWS_BY_OFFER_ID: Record<string, Review[]> = {
   ],
 };
 
-// Отзывы предложения, новые сверху. В КТ1 показываем все (лимит 10 - этап 5).
 export function getReviewsByOfferId(offerId: string): Review[] {
   const reviews = REVIEWS_BY_OFFER_ID[offerId] ?? [];
 

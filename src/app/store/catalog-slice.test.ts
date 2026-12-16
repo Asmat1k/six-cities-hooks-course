@@ -4,11 +4,6 @@ import {catalogReducer, fetchOffers, selectCatalogStatus, selectOffers} from './
 import {toggleFavorite} from './favorites-slice';
 import {createTestStore} from './create-test-store';
 
-// Тесты среза каталога (этап 7): наполнение списка с сервера через thunk,
-// статусы загрузки/ошибки для спиннера и экрана сбоя, синхронизация флага
-// избранного с подтверждённым ответом POST /favorite. Сервер подменяется
-// axios-mock-adapter (ТЗ этапа 7).
-
 function makeOffer(id: string, cityName: string, isFavorite = false): OfferPreview {
   return {
     id,
@@ -60,8 +55,6 @@ describe('catalog reducer', () => {
 
     const pending = store.dispatch(fetchOffers(undefined));
 
-    // Адаптер получает запрос несколькими микрозадачами позже отправки:
-    // ждём, пока «сервер» действительно увидит его.
     await vi.waitFor(() => {
       expect(deferred.resolve).not.toBeNull();
     });
@@ -94,7 +87,6 @@ describe('catalog reducer', () => {
     mock.onGet('/offers').networkError();
     await store.dispatch(fetchOffers(undefined));
 
-    // Статус ошибки при живых данных: экран не должен мигать пустотой.
     expect(selectCatalogStatus(store.getState())).toBe('error');
     expect(selectOffers(store.getState())).toEqual(offers);
   });
@@ -105,8 +97,6 @@ describe('catalog reducer', () => {
     mock.onGet('/offers').reply(200, offers);
     await store.dispatch(fetchOffers(undefined));
 
-    // Подтверждение H9: POST /favorite отвечает предложением с флагом -
-    // каталог показывает подтверждённое состояние без перезагрузки.
     mock.onPost('/favorite/1/1').reply(200, {...offers[0], isFavorite: true});
     await store.dispatch(toggleFavorite({offerId: '1', status: true}));
 

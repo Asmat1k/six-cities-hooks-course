@@ -1,22 +1,6 @@
-// Моки предложений для КТ (этапы 2-6, с этапа 7 - только для тестов:
-// приложение берёт данные с сервера). Каталог src/mocks/ требует ТЗ
-// (TASKS.md, этап 2) и остаётся источником тест-данных: юнит-тесты
-// маршрутов и срезов отвечают этими данными на перехваченные HTTP-запросы.
-//
-// Одна исходная выборка обслуживает и краткие карточки, и страницы
-// предложений: название, цена, ID и рейтинг всегда совпадают.
-//
-// КТ2 (этап 6): предложений больше четырёх - они раскиданы по всем шести
-// городам ТЗ, поэтому фильтр по городу и карта меняют выдачу при смене
-// вкладки. Амстердамские моки (ID 1-4) не менялись: на них завязаны тесты
-// КТ1. По ТЗ город по умолчанию - Paris.
-
 import type {Location, Offer, OfferPreview} from '@/entities/offer';
 import {CITIES as SHARED_CITIES} from '@/shared/config/cities';
 
-// Справочник городов (названия, центры для карты) общий для приложения и
-// моков - живёт в shared/config/cities.ts. Отсюда переэкспортируется для
-// совместимости старых импортов тестов.
 export {CITY_NAMES, CITIES, DEFAULT_CITY_NAME} from '@/shared/config/cities';
 
 const PARIS = SHARED_CITIES.Paris;
@@ -34,13 +18,11 @@ function offerLocation(latitude: number, longitude: number): Location {
   };
 }
 
-// Полное описание мока: Offer плюс превью-фото для карточек.
 type MockOffer = Offer & {
   previewImage: string;
 };
 
 const MOCK_OFFERS: MockOffer[] = [
-  // ---------- Paris (город по умолчанию) ----------
   {
     id: 'p1',
     title: 'Bright loft near Montmartre',
@@ -152,7 +134,6 @@ const MOCK_OFFERS: MockOffer[] = [
     maxAdults: 2,
   },
 
-  // ---------- Cologne ----------
   {
     id: 'c1',
     title: 'Rhine view apartment',
@@ -246,7 +227,6 @@ const MOCK_OFFERS: MockOffer[] = [
     maxAdults: 2,
   },
 
-  // ---------- Brussels ----------
   {
     id: 'b1',
     title: 'Grand Place apartment',
@@ -340,7 +320,6 @@ const MOCK_OFFERS: MockOffer[] = [
     maxAdults: 6,
   },
 
-  // ---------- Amsterdam (моки КТ1, ID 1-4, без изменений) ----------
   {
     id: '1',
     title: 'Beautiful & luxurious apartment at great location',
@@ -479,7 +458,6 @@ const MOCK_OFFERS: MockOffer[] = [
     maxAdults: 6,
   },
 
-  // ---------- Hamburg ----------
   {
     id: 'h1',
     title: 'Harbor view apartment',
@@ -573,7 +551,6 @@ const MOCK_OFFERS: MockOffer[] = [
     maxAdults: 5,
   },
 
-  // ---------- Dusseldorf ----------
   {
     id: 'd1',
     title: 'Modern flat near Konigsallee',
@@ -683,12 +660,10 @@ function toPreview(offer: MockOffer): OfferPreview {
   };
 }
 
-// Все предложения - для списка на главной.
 export function getOffers(): OfferPreview[] {
   return MOCK_OFFERS.map(toPreview);
 }
 
-// Полное предложение по точному ID; неизвестный ID - undefined (маршрут 404).
 export function getOfferById(id: string): Offer | undefined {
   const found = MOCK_OFFERS.find((item) => item.id === id);
 
@@ -700,8 +675,6 @@ export function getOfferById(id: string): Offer | undefined {
   return offer;
 }
 
-// «Предложения неподалёку»: соседи - предложения того же города, кроме
-// текущего, в порядке выборки. Настоящий /nearby - этап 7.
 export function getNearbyOffers(currentOfferId: string, count = 3): OfferPreview[] {
   const current = MOCK_OFFERS.find((item) => item.id === currentOfferId);
 
@@ -711,7 +684,6 @@ export function getNearbyOffers(currentOfferId: string, count = 3): OfferPreview
     .map(toPreview);
 }
 
-// Избранное: пока без сервера - это предложения моков с isFavorite.
 export function getFavoriteOffers(): OfferPreview[] {
   return MOCK_OFFERS
     .filter((item) => item.isFavorite)

@@ -6,10 +6,6 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {usePersistentState} from './use-persistent-state';
 import {LEGACY_STORAGE_PREFIX, STORAGE_PREFIX} from '@/shared/config/variant';
 
-// Тесты H6: восстановление из localStorage, запись, битый JSON, данные не
-// той формы (validate), ошибка setItem, синхронизация через событие storage
-// и смена ключа без «утаскивания» чужого черновика.
-
 interface Draft {
   rating: number;
   text: string;
@@ -108,8 +104,6 @@ describe('usePersistentState', () => {
   it('picks up changes from another tab via the storage event', () => {
     const {result} = renderHook(() => usePersistentState<Draft>(KEY_A, EMPTY_DRAFT, isDraft));
 
-    // В реальном браузере вторая вкладка сначала записывает значение, и
-    // только потом событие доезжает до первой.
     act(() => {
       window.localStorage.setItem(KEY_A, JSON.stringify({rating: 2, text: 'from the other tab'}));
       window.dispatchEvent(
@@ -165,7 +159,6 @@ describe('usePersistentState', () => {
     rerender({key: KEY_B});
     expect(result.current[0]).toEqual({rating: 2, text: 'draft of offer B'});
 
-    // Чужой черновик не переехал на новый ключ и не затёр свой.
     expect(window.localStorage.getItem(KEY_A)).toBe(
       JSON.stringify({rating: 4, text: 'draft of offer A'}),
     );
@@ -193,11 +186,6 @@ describe('usePersistentState', () => {
   });
 });
 
-// H6/H8 миграция: старые ключи sc-charlie-* переносятся в six-cities-*.
-// Чтение - чистое (getSnapshot не пишет), перенос - в useEffect после commit.
-// При регрессии, найденной ревьюером (#24), миграция писала в хранилище
-// во время рендера и при переполненной квоте валидный legacy-черновик
-// терялся: форма показывала пустоту. Ниже - регрессия на этот случай.
 describe('usePersistentState - legacy sc-charlie migration (H6/H8)', () => {
   const NEW_KEY = `${STORAGE_PREFIX}-draft-m`;
   const LEGACY_KEY = `${LEGACY_STORAGE_PREFIX}-draft-m`;
@@ -245,13 +233,10 @@ describe('usePersistentState - legacy sc-charlie migration (H6/H8)', () => {
       {wrapper: StrictModeWrapper},
     );
 
-    // Чистое чтение отдаёт валидный legacy-ключ: форма показывает черновик,
-    // даже когда запись миграции невозможна (квота).
     expect(result.current[0]).toEqual({rating: 5, text: 'Perfect stay'});
 
     setItemSpy.mockRestore();
 
-    // Неудачный перенос не стирает legacy и не создаёт частичный новый ключ.
     expect(window.localStorage.getItem(LEGACY_KEY)).toBe(LEGACY_DRAFT);
     expect(window.localStorage.getItem(NEW_KEY)).toBeNull();
   });

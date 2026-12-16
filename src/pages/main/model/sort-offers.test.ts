@@ -8,9 +8,6 @@ import {
   sortOffers,
 } from './sort-offers';
 
-// Тесты модели сортировки (этап 6): все четыре порядка, отсутствие мутации
-// входа и парсинг значения из URL - некорректное даёт Popular.
-
 function makeOffer(id: string, price: number, rating: number): OfferPreview {
   return {
     id,
@@ -29,7 +26,6 @@ function makeOffer(id: string, price: number, rating: number): OfferPreview {
   };
 }
 
-// Порядок «как пришло»: сначала дорогие, рейтинги вперемешку.
 const offers: OfferPreview[] = [
   makeOffer('1', 180, 4.5),
   makeOffer('2', 70, 3.5),

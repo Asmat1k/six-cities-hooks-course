@@ -1,10 +1,3 @@
-/*
-  «Шесть городов» - общие стили вёрстки.
-  Брейкпоинты: телефон до 767px, планшет 768-1143px, десктоп от 1144px.
-  Стили страниц - в css/pages/<страница>.css.
-*/
-
-/* ---------- Токены ---------- */
 :root {
   --color-bg: #f6f4f1;
   --color-surface: #ffffff;
@@ -35,14 +28,13 @@
   --tap: 44px;
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   :root {
     --gutter: 24px;
     --header-height: 72px;
   }
 }
 
-/* ---------- База ---------- */
 *,
 *::before,
 *::after {
@@ -134,11 +126,16 @@ ol {
   min-height: 100vh;
 }
 
+.page__routes {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
 .page__main {
   flex-grow: 1;
 }
 
-/* ---------- Шапка ---------- */
 .header {
   position: sticky;
   top: 0;
@@ -230,7 +227,7 @@ ol {
   color: var(--color-muted);
 }
 
-@media (max-width: 767px) {
+@media (max-width: {{PHONE_MAX_WIDTH}}px) {
   .user-nav__email,
   .user-nav__label {
     display: none;
@@ -241,7 +238,6 @@ ol {
   }
 }
 
-/* ---------- Кнопки ---------- */
 .button {
   display: inline-flex;
   align-items: center;
@@ -277,7 +273,6 @@ ol {
   background: rgb(47 111 214 / 8%);
 }
 
-/* Кнопка «Избранное». Активное состояние - .bookmark--active */
 .bookmark {
   display: inline-grid;
   place-items: center;
@@ -311,8 +306,6 @@ ol {
   fill: currentColor;
 }
 
-/* ---------- Рейтинг ---------- */
-/* Ширина --rating: 20% на одну звезду (округление до целого - в коде) */
 .rating {
   position: relative;
   display: inline-block;
@@ -338,7 +331,6 @@ ol {
   background-size: 135px 24px;
 }
 
-/* ---------- Метки ---------- */
 .badge {
   display: inline-block;
   padding: 2px 10px;
@@ -351,7 +343,6 @@ ol {
   text-transform: uppercase;
 }
 
-/* ---------- Карточка предложения ---------- */
 .place-card {
   position: relative;
   display: flex;
@@ -363,7 +354,6 @@ ol {
   transition: box-shadow 0.2s, transform 0.2s;
 }
 
-/* Активная карточка: наведение мышью или фокус с клавиатуры */
 .place-card:hover,
 .place-card:focus-within,
 .place-card--active {
@@ -418,7 +408,6 @@ ol {
 }
 
 .place-card__title a::after {
-  /* Вся карточка кликабельна, ссылка - на заголовке */
   content: "";
   position: absolute;
   inset: 0;
@@ -439,7 +428,6 @@ ol {
   text-transform: capitalize;
 }
 
-/* Компактный вариант - избранное */
 .place-card--row {
   flex-direction: row;
 }
@@ -460,18 +448,12 @@ ol {
   gap: 16px;
 }
 
-@media (min-width: 560px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .places-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-/* ---------- Карта (Яндекс Карты, этап 5) ---------- */
-/* Контейнер карты. Плоская подложка вместо декоративной SVG-карты из
-   вёрстки КТ1: реальную карту закрывает канвас API, а в состоянии «нет
-   ключа»/«ошибка» достаточно сообщения - растеризация фоновой SVG
-   (background: url(...map.svg) / cover) оказалась непозволительно
-   дорогой и тормозила главный поток. */
 .map {
   position: relative;
   min-height: 320px;
@@ -480,7 +462,6 @@ ol {
   background: var(--color-map-land);
 }
 
-/* Сообщение вместо карты: нет ключа или не загрузился скрипт API */
 .map__fallback {
   display: grid;
   place-items: center;
@@ -491,7 +472,6 @@ ol {
   text-align: center;
 }
 
-/* Маркеры на настоящей карте: DOM-элементы, созданные хуком H5 */
 .marker {
   color: var(--color-primary);
 }
@@ -513,7 +493,6 @@ ol {
   height: 46px;
 }
 
-/* ---------- Отзывы и форма (используются на странице предложения) ---------- */
 .field {
   display: block;
   width: 100%;
@@ -539,7 +518,6 @@ ol {
   font-size: 14px;
 }
 
-/* ---------- Подвал ---------- */
 .footer {
   padding: 24px 0;
   border-top: 1px solid var(--color-line);
@@ -554,7 +532,6 @@ ol {
   gap: 16px;
 }
 
-/* ---------- Пустые состояния ---------- */
 .empty {
   display: flex;
   flex-direction: column;
@@ -580,8 +557,6 @@ ol {
   color: var(--color-muted);
 }
 
-/* ---------- Спиннер ---------- */
-/* Цвет - currentColor: в кнопке берёт цвет текста кнопки */
 .spinner {
   display: inline-block;
   flex-shrink: 0;
@@ -607,14 +582,12 @@ ol {
   }
 }
 
-/* Без анимации - статичная дуга, о загрузке говорит текст рядом */
 @media (prefers-reduced-motion: reduce) {
   .spinner {
     animation: none;
   }
 }
 
-/* Блок загрузки страницы или её части */
 .loader {
   display: flex;
   flex-direction: column;
@@ -631,17 +604,9 @@ ol {
   font-weight: 600;
 }
 
-/* Обводка ghost-кнопки в disabled - тоже серая */
 .button--ghost:disabled {
   box-shadow: inset 0 0 0 2px var(--color-star-empty);
 }
-
-/* ---------- Переходы View Transition (M3) ---------- */
-/* Смена города на главной и переход на предложение анимируются через
-   React <ViewTransition> + startTransition. Направление задаётся типами
-   city-forward / city-back и offer-forward / offer-back, которые код
-   проставляет через addTransitionType; здесь - зеркальные вход/выход.
-   Ввод в поиск - срочное обновление и никогда не попадает в переход. */
 
 ::view-transition-old(.vt-city-exit-forward) {
   animation: vt-slide-out-left 280ms cubic-bezier(0.4, 0, 0.2, 1) both;
@@ -703,7 +668,6 @@ ol {
   }
 }
 
-/* Пользователь просил меньше движения - не анимируем вовсе. */
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*),
   ::view-transition-image-pair(*),
@@ -713,8 +677,6 @@ ol {
   }
 }
 
-/* ---------- Плашка «Нет соединения» ---------- */
-/* В приложении - первым элементом в .page, перед .header */
 .offline-bar {
   display: flex;
   align-items: center;
@@ -738,8 +700,6 @@ ol {
   stroke-width: 2;
 }
 
-/* ---------- Тосты ---------- */
-/* Контейнер: фиксирован внизу экрана, на телефоне - во всю ширину */
 .toast-region {
   position: fixed;
   right: var(--gutter);
@@ -753,7 +713,7 @@ ol {
   pointer-events: none;
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .toast-region {
     left: auto;
     width: 400px;
@@ -820,10 +780,6 @@ ol {
   stroke-width: 2;
 }
 
-/* ---------- Иллюстрация «Сервер недоступен» (внутри .empty) ---------- */
-/* Из markup/css/pages/states.css: рисунок сервера для экрана ошибки
-   (shared/ui/page-states, используется всеми страницами). */
-
 .server-art__bg {
   fill: var(--color-line);
 }
@@ -853,10 +809,6 @@ ol {
   stroke-width: 5;
   stroke-linecap: round;
 }
-
-/* ---------- Форма отзыва в процессе отправки ---------- */
-/* Общий fieldset, который блокирует всё внутри формы (markup/css/pages/
-   states.css): сама форма - со страницы предложения. */
 
 .review-form__body {
   display: contents;

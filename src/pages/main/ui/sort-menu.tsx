@@ -3,10 +3,6 @@ import {useOutsideClick} from '@/hooks/use-outside-click/use-outside-click';
 import {useKeydown} from '@/hooks/use-keydown/use-keydown';
 import {SORT_LABELS, SORT_VALUES, type SortValue} from '../model/sort-offers';
 
-// Меню сортировки (H3): закрывается кликом снаружи и по Escape, стрелки
-// вверх/вниз двигают выделение, Enter выбирает. Подписки на document
-// существуют только пока меню открыто (isActive в хуках H3).
-
 interface SortMenuProps {
   value: SortValue;
   onChange: (nextValue: SortValue) => void;
@@ -56,8 +52,6 @@ export function SortMenu({value, onChange}: SortMenuProps) {
   useKeydown(
     'Enter',
     (event) => {
-      // Меню открыто: Enter выбирает выделенный пункт и гасит нативную
-      // активацию кнопки, которая его открыла.
       event.preventDefault();
       selectValue(SORT_VALUES[focusedIndex]);
     },
@@ -111,8 +105,6 @@ export function SortMenu({value, onChange}: SortMenuProps) {
                 setFocusedIndex(index);
               }}
               onKeyDown={(event) => {
-                // Клавиатура на пункте: Enter и Space выбирают его же, а не
-                // «выделенный» из документного слушателя - и не дублируют.
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
                   event.stopPropagation();

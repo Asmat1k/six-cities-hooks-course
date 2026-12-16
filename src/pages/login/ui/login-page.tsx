@@ -6,24 +6,16 @@ import {useAppDispatch, useAppSelector} from '@/app/store/hooks';
 import {CITY_NAMES} from '@/shared/config/cities';
 import './login.css';
 
-// Вход по макету (markup/login.html), с этапа 7 - настоящий: отправка
-// идёт thunk-ом POST /login, токен сохраняется и попадает в заголовок
-// X-Token последующих запросов. Пароль проверяется по ТЗ (PROJECT.md,
-// раздел 5): минимум одна буква и одна цифра; email - просто непустое
-// поле (регистрации нет, подходят любые значения).
-//
-// Справа - кнопка со случайным городом из шести: клик выбирает этот город
-// в Redux и ведёт на главную уже с ним. Редирект авторизованного с /login
-// на главную выполняет guard в слое app, не сама страница.
-
-// Обложка кнопки города - статичная картинка из вёрстки (как в markup).
 const LOGIN_CITY_IMAGE = '/img/offers/15.jpg';
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_ERROR_MESSAGE = 'Enter a valid email address.';
+const PASSWORD_NO_DIGIT_MESSAGE = 'The password has no digits. Add at least one digit.';
+const PASSWORD_NO_LETTER_MESSAGE = 'The password has no letters. Add at least one letter.';
 
 function pickRandomCityName(): string {
   return CITY_NAMES[Math.floor(Math.random() * CITY_NAMES.length)] ?? CITY_NAMES[0];
 }
 
-// Буква - любая Unicode-буква (имя может быть и кириллицей), цифра - \d.
 export function isPasswordFormatValid(password: string): boolean {
   return /\p{L}/u.test(password) && /\d/u.test(password);
 }
@@ -33,28 +25,33 @@ export function LoginPage() {
   const navigate = useNavigate();
   const loginError = useAppSelector(selectLoginError);
 
-  // Название города на кнопке случайно при каждом открытии страницы.
   const randomCityName = useMemo(() => pickRandomCityName(), []);
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [isEmailTouched, setIsEmailTouched] = useState(false);
+  const [isPasswordTouched, setIsPasswordTouched] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const isEmailValid = email.trim() !== '';
-  const isFormValid = isEmailValid && isPasswordFormatValid(password);
+  const trimmedEmail = email.trim();
+  const isEmailValid = EMAIL_PATTERN.test(trimmedEmail);
+  const isPasswordValid = isPasswordFormatValid(password);
+  const isFormValid = isEmailValid && isPasswordValid;
+  const hasPasswordDigit = /\d/u.test(password);
+  const showEmailError = (email !== '' || isEmailTouched) && !isEmailValid;
+  const showPasswordError = (password !== '' || isPasswordTouched) && !isPasswordValid;
+  const passwordErrorMessage = hasPasswordDigit
+    ? PASSWORD_NO_LETTER_MESSAGE
+    : PASSWORD_NO_DIGIT_MESSAGE;
 
-  // Асинхронная часть входа: состояние кнопки держит локальный флаг, итог
-  // (успех или сообщение об ошибке) приходит из Redux.
   async function submitLogin(): Promise<void> {
     setIsSubmitting(true);
 
-    const result = await dispatch(login({email: email.trim(), password}));
+    const result = await dispatch(login({email: trimmedEmail, password}));
 
     setIsSubmitting(false);
 
     if (login.fulfilled.match(result)) {
-      // Вошли: на главную без записи входа в историю (replace). navigate
-      // в React Router 8 возвращает промис - он не нужен, помечаем void.
       void navigate('/', {replace: true});
     }
   }
@@ -66,8 +63,6 @@ export function LoginPage() {
       return;
     }
 
-    // Обработчик события остаётся синхронным; промис входа помечен void
-    // осознанно - его результат обрабатывается внутри submitLogin.
     void submitLogin();
   }
 
@@ -84,38 +79,60 @@ export function LoginPage() {
               <div className="login__group">
                 <label className="login__label" htmlFor="login-email">E-mail</label>
                 <input
-                  className="field"
+                  className={showEmailError ? 'field field--error' : 'field'}
                   id="login-email"
                   type="email"
                   name="email"
                   placeholder="you@example.com"
                   autoComplete="email"
                   required
+                  aria-invalid={showEmailError}
+                  aria-describedby={showEmailError ? 'login-email-error' : undefined}
                   value={email}
                   onChange={(event) => {
                     setEmail(event.currentTarget.value);
                   }}
+                  onBlur={() => {
+                    setIsEmailTouched(true);
+                  }}
                 />
+                {showEmailError ? (
+                  <p className="form-error" id="login-email-error">{EMAIL_ERROR_MESSAGE}</p>
+                ) : null}
               </div>
 
               <div className="login__group">
                 <label className="login__label" htmlFor="login-password">Password</label>
                 <input
-                  className="field"
+                  className={showPasswordError ? 'field field--error' : 'field'}
                   id="login-password"
                   type="password"
                   name="password"
                   placeholder="Password"
                   autoComplete="current-password"
                   required
+                  aria-invalid={showPasswordError}
+                  aria-describedby={
+                    showPasswordError
+                      ? 'login-password-hint login-password-error'
+                      : 'login-password-hint'
+                  }
                   value={password}
                   onChange={(event) => {
                     setPassword(event.currentTarget.value);
+                  }}
+                  onBlur={() => {
+                    setIsPasswordTouched(true);
                   }}
                 />
                 <p className="login__hint" id="login-password-hint">
                   Password must contain at least one letter and one digit
                 </p>
+                {showPasswordError ? (
+                  <p className="form-error" id="login-password-error">
+                    {passwordErrorMessage}
+                  </p>
+                ) : null}
               </div>
 
               {loginError !== null ? (
@@ -128,8 +145,6 @@ export function LoginPage() {
             </form>
           </section>
 
-          {/* Кнопка случайного города: клик выбирает город в Redux и
-              ведёт на главную уже с ним. */}
           <Link
             className="login__city"
             to="/"

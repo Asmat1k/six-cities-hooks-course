@@ -2,10 +2,6 @@ import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {useMediaQuery} from './use-media-query';
 
-// Тесты H12: в jsdom нет window.matchMedia - мокаем его сами. Проверяем
-// начальное значение, обновление по событию change, отписку при
-// размонтировании и смену query.
-
 interface FakeMediaController {
   matches: boolean;
   listeners: Set<EventListener>;
@@ -19,28 +15,25 @@ function createController(media: string, matches: boolean): FakeMediaController 
   return controller;
 }
 
-// Каждому вызову matchMedia - один и тот же «живой» объект: matches
-// читается из контроллера в момент обращения, как в настоящем API.
 function makeMediaQueryList(media: string, defaultMatches: boolean) {
   return (query: string): MediaQueryList => {
     const controller = controllers.get(query) ?? createController(query, defaultMatches);
 
-    return {
+    const legacyListeners = {
+      addListener: (listener: EventListener) => {
+        controller.listeners.add(listener);
+      },
+      removeListener: (listener: EventListener) => {
+        controller.listeners.delete(listener);
+      },
+    };
+
+    const baseList = {
       get matches() {
         return controller.matches;
       },
       media: query,
       onchange: null,
-      // Устаревшие члены нужны только чтобы объект удовлетворял интерфейсу
-      // MediaQueryList: хук их не вызывает, он работает через addEventListener.
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      addListener: (listener: EventListener) => {
-        controller.listeners.add(listener);
-      },
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      removeListener: (listener: EventListener) => {
-        controller.listeners.delete(listener);
-      },
       addEventListener: (type: string, listener: EventListener) => {
         if (type === 'change') {
           controller.listeners.add(listener);
@@ -53,6 +46,8 @@ function makeMediaQueryList(media: string, defaultMatches: boolean) {
       },
       dispatchEvent: () => false,
     };
+
+    return {...baseList, ...legacyListeners};
   };
 }
 

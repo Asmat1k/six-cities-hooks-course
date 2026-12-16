@@ -12,11 +12,6 @@ import {
 } from './auth-slice';
 import {createTestStore} from './create-test-store';
 
-// Тесты сессии (этап 7): проверка при старте, вход, выход - с подменой
-// сервера axios-mock-adapter. Ключевые регрессии: 401 на GET /login
-// означает гостя (и стирает протухший токен), 400 на входе показывает
-// сообщение, выход чистит и Redux, и localStorage.
-
 afterEach(() => {
   window.localStorage.clear();
 });
@@ -76,7 +71,6 @@ describe('auth reducer and thunks', () => {
 
     const pending = store.dispatch(checkAuth(undefined));
 
-    // Адаптер видит запрос не в том же тике: дожидаемся его.
     await vi.waitFor(() => {
       expect(deferred.resolve).not.toBeNull();
     });
@@ -143,5 +137,32 @@ describe('auth reducer and thunks', () => {
 
     expect(selectAuthInfo(store.getState())).toBeNull();
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it('does not drop a newer login session when an old slow logout settles (#119)', async () => {
+    const {store, mock} = createTestStore();
+
+    mock.onPost('/login').replyOnce(200, MOCK_AUTH_INFO);
+    await store.dispatch(login({email: 'oliver.conner@gmail.com', password: 'secret1'}));
+    expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBe(MOCK_AUTH_INFO.token);
+
+    let settleDelete: (value: [number, undefined]) => void = () => undefined;
+
+    mock.onDelete('/logout').reply(() => new Promise<[number, undefined]>((resolve) => {
+      settleDelete = resolve;
+    }));
+    const pendingLogout = store.dispatch(logout(undefined));
+
+    const newer = {...MOCK_AUTH_INFO, email: 'second.user@example.com', token: 'token-b'};
+
+    mock.onPost('/login').replyOnce(200, newer);
+    await store.dispatch(login({email: 'second.user@example.com', password: 'secret2'}));
+
+    settleDelete([204, undefined]);
+    await pendingLogout;
+
+    expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBe('token-b');
+    expect(selectAuthInfo(store.getState())).toMatchObject({email: 'second.user@example.com', token: 'token-b'});
+    expect(readToken()).toBe('token-b');
   });
 });

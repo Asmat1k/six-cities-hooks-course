@@ -1,18 +1,11 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {installViewTransitionStallGuard} from './view-transition-stall-guard';
 
-// Тесты защиты от зависших браузерных ViewTransition: в jsdom нет
-// document.startViewTransition, поэтому «нативный» API ставим моком и
-// проверяем обёртку - пропускает ли она update/types в браузер, снимает ли
-// зависший переход по таймауту и убирает ли проверку после finished.
-
 interface StubTransition {
   skipped: number;
   finish(): void;
 }
 
-// Тип аргумента нативного вызова выводим из сигнатуры API в dom-либе,
-// не называя его: имя типа опций меняется между версиями TypeScript.
 type NativeArgument = NonNullable<Parameters<Document['startViewTransition']>[0]>;
 
 function installNativeStub(invokeUpdate: boolean) {

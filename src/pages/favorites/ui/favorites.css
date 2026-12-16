@@ -1,5 +1,3 @@
-/* Избранное: favorites.html и favorites-empty.html */
-
 .favorites {
   padding-top: 24px;
   padding-bottom: 48px;
@@ -12,7 +10,7 @@
   line-height: 1.25;
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .favorites {
     padding-top: 32px;
     padding-bottom: 64px;
@@ -23,7 +21,6 @@
   }
 }
 
-/* ---------- Группа «город + предложения» ---------- */
 .favorites__group {
   padding: 24px 0;
   border-bottom: 1px solid var(--color-line);
@@ -72,12 +69,7 @@
   gap: 16px;
 }
 
-/* ---------- Карточка в избранном ----------
-   Кнопка избранного - прямой потомок .place-card (а не обёртки фото),
-   поэтому в строчной карточке она стоит справа над текстом. */
-
-/* Телефон: карточка вертикальная - в строку не хватает ширины для заголовка */
-@media (max-width: 767px) {
+@media (max-width: {{PHONE_MAX_WIDTH}}px) {
   .favorites .place-card--row {
     flex-direction: column;
   }
@@ -93,21 +85,18 @@
   }
 }
 
-/* Планшет и десктоп: строчные карточки в две колонки */
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .favorites__places {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .favorites .place-card--row .place-card__image-wrapper {
-    /* На узком планшете фото уже, чтобы заголовку хватило места */
     flex-basis: clamp(120px, 16vw, 160px);
     min-height: 136px;
   }
 }
 
-/* Десктоп: название города - колонкой слева от карточек */
-@media (min-width: 1144px) {
+@media (min-width: {{DESKTOP_MIN_WIDTH}}px) {
   .favorites__group {
     padding: 32px 0;
   }
@@ -119,7 +108,6 @@
   }
 }
 
-/* ---------- Пустое избранное ---------- */
 .favorites--empty {
   display: grid;
   place-items: center;
@@ -138,7 +126,7 @@
   margin-top: 12px;
 }
 
-@media (min-width: 768px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .favorites--empty {
     padding-top: 64px;
     padding-bottom: 96px;

@@ -1,7 +1,3 @@
-// Типы сущности «предложение» по описанию сервера - PROJECT.md, раздел 9.2.
-// Host принадлежит сущности user и приходит сюда через её cross-import API
-// `@x` - так связь сущностей остаётся явной и точечной.
-
 import type {Host} from '@/entities/user/@x/offer';
 
 export interface Location {
@@ -17,7 +13,6 @@ export interface City {
 
 export type OfferType = 'apartment' | 'room' | 'house' | 'hotel';
 
-// Краткое предложение - в списках (главная, избранное, «неподалёку»).
 export interface OfferPreview {
   id: string;
   title: string;
@@ -31,7 +26,6 @@ export interface OfferPreview {
   rating: number;
 }
 
-// Полное предложение - страница /offer/:id.
 export type Offer = Omit<OfferPreview, 'previewImage'> & {
   description: string;
   bedrooms: number;

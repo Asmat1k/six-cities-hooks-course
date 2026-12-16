@@ -1,6 +1,3 @@
-/* Главная страница */
-
-/* ---------- Список городов ---------- */
 .cities {
   padding: 16px 0;
   background: var(--color-surface);
@@ -10,7 +7,6 @@
 .cities__list {
   display: flex;
   gap: 8px;
-  /* На узких экранах города прокручиваются по горизонтали */
   overflow-x: auto;
   scrollbar-width: none;
   margin: 0 calc(var(--gutter) * -1);
@@ -21,7 +17,6 @@
   display: none;
 }
 
-/* Этап 6: вкладка города - кнопка (клик меняет город в Redux) */
 .cities__link {
   display: inline-flex;
   align-items: center;
@@ -45,10 +40,8 @@
   color: #fff;
 }
 
-/* ---------- Раскладка: список + карта ---------- */
 .places-layout {
   display: grid;
-  /* minmax(0, ...) - чтобы широкое содержимое (лента «Recently viewed») не растягивало страницу */
   grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   padding-top: 24px;
@@ -59,15 +52,10 @@
   min-width: 0;
 }
 
-/* Карта и список монтируются только те, что видны (H12): на телефоне
-   показывается что-то одно, с планшета - оба. CSS высоту держит. */
 .places-layout__map .map {
   min-height: 360px;
 }
 
-/* Граница телефона/планшета - та же константа, что в коде (H12):
-   {{PHONE_MAX_WIDTH}} и {{TABLET_MIN_WIDTH}} подставляются при сборке
-   из src/shared/lib/breakpoints.ts (vite.config.ts, cssBreakpointTokens). */
 @media (max-width: {{PHONE_MAX_WIDTH}}px) {
   .places-layout__map .map {
     height: calc(100vh - var(--header-height) - 180px);
@@ -75,7 +63,6 @@
   }
 }
 
-/* Переключатель «Список / Карта» - только на телефоне */
 .view-switch {
   display: flex;
   padding: 4px;
@@ -92,7 +79,6 @@
   flex: 1;
   display: grid;
   place-items: center;
-  /* Интерактивная цель на телефоне - не меньше 44×44 (PROJECT.md, 10.2) */
   min-height: var(--tap);
   border-radius: 22px;
   font-weight: 600;
@@ -108,9 +94,6 @@
   outline: 3px solid var(--color-primary);
 }
 
-/* Телефон: показывается либо список, либо карта. В приложении невидимая
-   часть НЕ монтируется вовсе (useMediaQuery, H12) - скрытая карта всё
-   равно грузила бы API и тайлы, поэтому CSS здесь ничего не прячет. */
 @media (min-width: {{TABLET_MIN_WIDTH}}px) {
   .view-switch {
     display: none;
@@ -121,7 +104,7 @@
   }
 }
 
-@media (min-width: 1144px) {
+@media (min-width: {{DESKTOP_MIN_WIDTH}}px) {
   .places-layout {
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
     align-items: start;
@@ -139,7 +122,6 @@
   }
 }
 
-/* ---------- Заголовок, поиск, сортировка ---------- */
 .places__head {
   display: flex;
   flex-wrap: wrap;
@@ -190,7 +172,6 @@
   stroke-width: 2;
 }
 
-/* Кнопка очистки поиска (H1): отменяет отложенный поиск и стирает ?q */
 .search__clear {
   display: inline-grid;
   place-items: center;
@@ -215,7 +196,6 @@
   stroke-width: 2;
 }
 
-/* Сортировка. Открытое меню - .sort--opened */
 .sort {
   position: relative;
   display: flex;
@@ -298,7 +278,6 @@
   color: var(--color-primary);
 }
 
-/* ---------- Недавно просмотренные (сверх ТЗ) ---------- */
 .recent {
   margin-top: 40px;
 }
@@ -326,7 +305,6 @@
   font-size: 15px;
 }
 
-/* ---------- Подгрузка порциями (сверх ТЗ) ---------- */
 .places__more {
   display: grid;
   place-items: center;
@@ -334,10 +312,7 @@
   color: var(--color-muted);
   font-size: 14px;
 }
-/* Главная - пустое состояние (в городе нет предложений).
-   Подключается после css/pages/main.css. */
 
-/* Карточка пустого состояния */
 .places__empty {
   min-height: 360px;
   border-radius: var(--radius-m);
@@ -345,7 +320,6 @@
   box-shadow: var(--shadow-card);
 }
 
-/* Заглушка вместо карты - статичная картинка без меток */
 .map-placeholder {
   height: 100%;
   border-radius: var(--radius-m);
@@ -359,8 +333,7 @@
   object-fit: cover;
 }
 
-/* Планшет: пустое состояние и заглушка карты рядом, одинаковой высоты */
-@media (min-width: 768px) and (max-width: 1143px) {
+@media (min-width: {{TABLET_MIN_WIDTH}}px) and (max-width: {{TABLET_MAX_WIDTH}}px) {
   .places-layout--empty {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -375,8 +348,7 @@
   }
 }
 
-/* Десктоп: заглушка справа, как карта в main.html */
-@media (min-width: 1144px) {
+@media (min-width: {{DESKTOP_MIN_WIDTH}}px) {
   .places-layout--empty .places__empty,
   .places-layout--empty .map-placeholder {
     height: calc(100vh - var(--header-height) - 48px);
@@ -385,9 +357,6 @@
   }
 }
 
-/* ---------- Детектор подгрузки порций (H7) ---------- */
-/* Пустой блок в конце сетки: его пересечение с зоной видимости
-   докидывает следующую порцию карточек (usePagedList). */
 .places__sentinel {
   grid-column: 1 / -1;
   height: 1px;

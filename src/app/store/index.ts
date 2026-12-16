@@ -1,8 +1,5 @@
 import {appStore as createdAppStore} from './singleton';
 
-// Публичный API хранилища (FSD, слой app): синглтон для приложения и
-// тестов, фабрика и экспорт срезов для потребителей слоя app.
-
 export const appStore = createdAppStore;
 export {configureAppStore} from './store';
 export type {AppStore, AppDispatch, ConfigureAppStoreOptions} from './store';
@@ -17,6 +14,7 @@ export {
   selectIsCheckingAuth,
   selectVerifiedToken,
   selectLoginError,
+  selectAuthCheckError,
   AUTH_LOGIN_ERROR_MESSAGE,
 } from './auth-slice';
 export type {AuthState, LoginCredentials, SessionCheckResult} from './auth-slice';
@@ -41,6 +39,9 @@ export {
   favoritesReducer,
   fetchFavorites,
   toggleFavorite,
+  setFavoriteIntent,
+  clearFavoriteIntent,
+  selectConfirmedFavoriteIds,
   selectFavoriteIds,
   selectFavoritesList,
   selectFavoritesStatus,

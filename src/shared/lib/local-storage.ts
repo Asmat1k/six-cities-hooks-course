@@ -1,23 +1,5 @@
 import {LEGACY_STORAGE_PREFIX, STORAGE_PREFIX} from '@/shared/config/variant';
 
-// Работа с localStorage для usePersistentState (H6): миграция старых
-// ключей sc-charlie-* в six-cities-* и уведомления об изменениях.
-//
-// Чтение (readStorageItem) ЧИСТОЕ: оно ничего не пишет в хранилище и
-// безопасно во время рендера/в getSnapshot. Если нового ключа нет или он
-// не проходит validate, а старый sc-charlie-* валиден, чтение возвращает
-// значение старого ключа - форма показывает сохранённый черновик даже
-// тогда, когда запись в хранилище недоступна (квота, приватный режим).
-//
-// Перенос (migrateLegacyStorageKey) выполняется отдельно, после commit
-// (эффект хука): сырое значение копируется в новый ключ, старый удаляется
-// только после успешной записи. Ошибка записи оставляет старый ключ на
-// месте. Если новый ключ уже есть и валиден, он приоритетнее; если новый
-// ключ битый, а старый валиден - переносится старый черновик.
-//
-// change-событие нужно для синхронизации нескольких экземпляров хука в
-// одной вкладке: браузерное storage приходит только в другие вкладки.
-
 const STORAGE_CHANGE_EVENT = 'six-cities-storage-change';
 
 function getLegacyStorageKey(key: string): string | null {
@@ -37,7 +19,6 @@ function copyLegacyToKey(legacyKey: string, key: string, legacyValue: string): b
     return false;
   }
 
-  // Запись могла молча не удаться: тогда старый ключ не трогаем.
   try {
     if (window.localStorage.getItem(key) !== legacyValue) {
       return false;
@@ -49,14 +30,12 @@ function copyLegacyToKey(legacyKey: string, key: string, legacyValue: string): b
   try {
     window.localStorage.removeItem(legacyKey);
   } catch {
-    // Новый ключ уже сохранён - старый можно попробовать удалить позже.
+    void 0;
   }
 
   return true;
 }
 
-// Перенос старого ключа в новый. Вызывается из эффекта после commit, а не
-// во время рендера: рендер и getSnapshot не должны иметь побочных эффектов.
 export function migrateLegacyStorageKey(
   key: string,
   isValid?: (raw: string | null) => boolean,
@@ -90,11 +69,10 @@ export function migrateLegacyStorageKey(
 
     window.localStorage.removeItem(legacyKey);
   } catch {
-    // Хранилище недоступно - работаем без миграции, приложение не падает.
+    void 0;
   }
 }
 
-// Чистое чтение ключа с fallback на валидный legacy-ключ. Ничего не пишет.
 export function readStorageItem(
   key: string,
   isValid?: (raw: string | null) => boolean,
@@ -132,7 +110,7 @@ function removeLegacyKey(key: string): void {
   try {
     window.localStorage.removeItem(legacyKey);
   } catch {
-    // Нечего удалять или хранилище недоступно.
+    void 0;
   }
 }
 
@@ -170,10 +148,6 @@ export function removeStorageItem(key: string): boolean {
   return true;
 }
 
-// Подписка на изменения ключа: браузерное storage (другая вкладка) и
-// same-tab событие после записи/удаления в этой вкладке. Возвращает
-// функцию отписки - React вызывает её при размонтировании и при скрытии
-// дерева (<Activity mode="hidden">).
 export function subscribeStorageKey(key: string, onStoreChange: () => void): () => void {
   const legacyKey = getLegacyStorageKey(key);
 

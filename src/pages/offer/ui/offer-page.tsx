@@ -3,11 +3,6 @@ import type {SectionLoadStatus} from '@/app/store';
 import {OfferDetails} from './offer-details';
 import './offer.css';
 
-// Страница предложения `/offer/:id`: полный экран OfferDetails с заголовком
-// вкладки по названию предложения. ID читает маршрутизатор, данные грузит
-// useOfferLoader в слое app (H2); сюда они приходят через props вместе со
-// статусами второстепенных запросов (соседи и отзывы могут ехать дольше).
-
 interface OfferPageProps {
   offer: Offer;
   reviews: Review[];

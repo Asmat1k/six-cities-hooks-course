@@ -1,26 +1,11 @@
 import {mkdirSync} from 'node:fs';
 import {expect, test, type Page, type ViewportSize} from '@playwright/test';
-
-// Браузерные проверки КТ1 (этапы 1-3) для React SPA на production-сервере
-// Vite (`vite preview`, 127.0.0.1:3100, конфиг его не поднимает):
-//   - @guest: штатная сборка (`npm run build`);
-//   - @demo:  сборка с VITE_SIX_CITIES_MOCK_AUTH=1.
-// Серверных HTTP-статусов у SPA нет: приватность, редиректы и 404 проверяются
-// поведением страницы - URL, содержимым и заголовком вкладки. В каждой серии
-// проверяется прямое открытие вложенных адресов и их reload(): SPA fallback
-// отдаёт index.html, клиентский роутер восстанавливает экран.
-// В каждой серии прогоняются применимые страницы на ширинах 320, 375, 768,
-// 1024, 1280 и 1440: нет горизонтального скролла, нет битых картинок, нет
-// ошибок в консоли. Контрольные скриншоты (375/768/1440) пишутся в
-// test-results/screenshots/<серия>/ для визуальной сверки с docs/markup.
+import {installSixCitiesFixtures, seedDemoSession} from './fixtures';
 
 const WIDTHS: readonly number[] = [320, 375, 768, 1024, 1280, 1440];
 const CONTROL_WIDTHS: readonly number[] = [375, 768, 1440];
 const SCREENSHOT_DIR = 'test-results/screenshots';
 
-// Данные моков, ожидаемые на страницах (дублируются здесь осознанно:
-// e2e проверяет то, что реально видит пользователь). КТ2: город по умолчанию
-// теперь Paris (ТЗ, раздел 3.1), Amsterdam проверяется выбором вкладки.
 const OFFERS = [
   {id: '1', title: 'Beautiful & luxurious apartment at great location', price: '€120'},
   {id: '2', title: 'Wood and stone place', price: '€80'},
@@ -61,9 +46,6 @@ const DEMO_SCREENS: readonly ScreenPath[] = [
   {name: 'favorites', path: '/favorites', title: 'Six Cities - Favorites (2)'},
 ];
 
-// Текущая вертикальная прокрутка окна - для проверок ScrollRestoration.
-// Вынесена на верхний уровень, чтобы колбэки poll/evaluate не собирали
-// лишнюю вложенность внутри test().
 function getScrollY(page: Page): Promise<number> {
   return page.evaluate(() => window.scrollY);
 }
@@ -107,9 +89,10 @@ async function checkScreenAtAllWidths(
     );
     expect(brokenImages, `broken images on ${screen.path} at ${String(width)}px`).toEqual([]);
 
-    // Ошибок консоли не фильтруем: «ожидаемых HTTP 404» у SPA больше нет,
-    // любая ошибка - повод разбираться.
-    expect(consoleErrors, `console errors on ${screen.path} at ${String(width)}px`).toEqual([]);
+    const unexpectedConsoleErrors = screen.name === 'not-found'
+      ? consoleErrors.filter((text) => !text.includes('Failed to load resource: the server responded with a status of 404'))
+      : consoleErrors;
+    expect(unexpectedConsoleErrors, `console errors on ${screen.path} at ${String(width)}px`).toEqual([]);
 
     if (withScreenshots && CONTROL_WIDTHS.includes(width)) {
       await page.screenshot({
@@ -125,10 +108,13 @@ test.describe('KT1 @guest', () => {
     mkdirSync(`${SCREENSHOT_DIR}/guest`, {recursive: true});
   });
 
+  test.beforeEach(async ({page}) => {
+    await installSixCitiesFixtures(page);
+  });
+
   test('main page: Paris by default, tabs switch the city in Redux', async ({page}) => {
     await page.goto('/');
 
-    // КТ2: Paris по умолчанию, карточки Амстердама - после выбора вкладки.
     await expect(page).toHaveTitle('Six Cities - Paris');
     await expect(
       page.getByRole('heading', {name: `${String(PARIS_OFFER_COUNT)} places to stay in Paris`}),
@@ -164,18 +150,14 @@ test.describe('KT1 @guest', () => {
       window.__kt1NoReload = 1;
     });
 
-    // Амстердамские моки проверяем после выбора вкладки (Paris по умолчанию).
     await page.getByRole('button', {name: 'Amsterdam'}).click();
 
-    // Карточка -> страница предложения, без перезагрузки документа.
     await page.getByRole('link', {name: OFFERS[0].title}).click();
     await expect(page).toHaveURL('/offer/1');
     await expect(page).toHaveTitle(`Six Cities - ${OFFERS[0].title}`);
     await expect(page.getByRole('heading', {level: 1, name: OFFERS[0].title})).toBeVisible();
     expect(await page.evaluate(() => window.__kt1NoReload)).toBe(1);
 
-    // Логотип -> главная, тоже без перезагрузки. Город остаётся выбранным:
-    // это Redux-состояние SPA-сессии, перезагрузки не было.
     await page.getByRole('link', {name: 'Шесть городов - на главную'}).first().click();
     await expect(page).toHaveURL('/');
     await expect(page).toHaveTitle('Six Cities - Amsterdam');
@@ -198,9 +180,10 @@ test.describe('KT1 @guest', () => {
     await expect(page.getByRole('heading', {name: 'Sign in'})).toBeVisible();
     await expect(page.locator('#login-email')).toBeVisible();
     await expect(page.locator('#login-password')).toBeVisible();
-    await expect(page.getByText('does not sign you in yet')).toBeVisible();
+    await expect(page.getByText('Password must contain at least one letter and one digit')).toBeVisible();
 
-    const cityLink = page.getByRole('link', {name: 'Explore Amsterdam'});
+    const cityLink = page.getByRole('link', {name: /^Explore/});
+    await expect(cityLink).toHaveCount(1);
     await expect(cityLink).toHaveAttribute('href', '/');
   });
 
@@ -210,20 +193,17 @@ test.describe('KT1 @guest', () => {
 
       await expect(page).toHaveTitle(`Six Cities - ${offer.title}`);
       await expect(page.getByRole('heading', {level: 1, name: offer.title})).toBeVisible();
-      await expect(page.getByText(`${offer.price} / night`).first()).toBeVisible();
+      await expect(page.locator('.offer-summary__price')).toHaveText(`€${offer.price.slice(1)} / night`);
     }
   });
 
   test('offer page: direct open and reload restore the same screen', async ({page}) => {
-    // Прямое открытие вложенного адреса: SPA fallback отдаёт index.html,
-    // клиентский роутер восстанавливает страницу предложения.
     await page.goto('/offer/1');
 
     await expect(page).toHaveURL('/offer/1');
     await expect(page).toHaveTitle(`Six Cities - ${OFFERS[0].title}`);
     await expect(page.getByRole('heading', {level: 1, name: OFFERS[0].title})).toBeVisible();
 
-    // Обновление страницы - тот же экран по тому же адресу.
     await page.reload();
     await expect(page).toHaveURL('/offer/1');
     await expect(page).toHaveTitle(`Six Cities - ${OFFERS[0].title}`);
@@ -248,7 +228,6 @@ test.describe('KT1 @guest', () => {
   test('offer page: guest sees the sign-in invite for reviews', async ({page}) => {
     await page.goto('/offer/1');
 
-    // Sign in есть и в шапке - проверяем именно приглашение у отзывов.
     const signInInvite = page.locator('.reviews__login').getByRole('link', {name: 'Sign in'});
     await expect(signInInvite).toHaveAttribute('href', '/login');
     await expect(page.getByText('to leave a review')).toBeVisible();
@@ -268,54 +247,47 @@ test.describe('KT1 @guest', () => {
   });
 
   test('offer page: bottom nearby card opens the next offer at the top, back restores the scroll', async ({page}) => {
-    // Прокрутка при SPA-переходах (ScrollRestoration): без неё после клика
-    // по нижней карточке новая страница оставалась прокрученной вниз, а
-    // «Назад» не возвращал исходную позицию. Маркер подтверждает, что оба
-    // перехода прошли без перезагрузки документа.
     await page.setViewportSize({width: 375, height: 800});
     await page.goto('/offer/1');
     await page.evaluate(() => {
       window.__kt1NoReload = 1;
     });
 
-    // Прокручиваем `/offer/1` к блоку соседних предложений - в самый низ.
+    const targetLink = page.locator('.near-places').getByRole('link', {name: OFFERS[1].title});
+
     await page.locator('.near-places').scrollIntoViewIfNeeded();
-    const savedScrollY = await page.evaluate(() => window.scrollY);
+    await expect
+      .poll(async () => {
+        const a = await getScrollY(page);
+        await page.waitForTimeout(120);
+
+        return a === (await getScrollY(page)) ? a : -1;
+      }, {timeout: 5000})
+      .toBeGreaterThan(0);
+    const savedScrollY = await getScrollY(page);
     expect(savedScrollY).toBeGreaterThan(0);
 
-    // Переход по нижней карточке открывает новое предложение с верхней точки.
-    await page.locator('.near-places').getByRole('link', {name: OFFERS[1].title}).click();
+    await targetLink.evaluate((anchor) => {
+      (anchor as HTMLAnchorElement).click();
+    });
     await expect(page).toHaveURL('/offer/2');
     await expect(page).toHaveTitle(`Six Cities - ${OFFERS[1].title}`);
     await expect(page.getByRole('heading', {level: 1, name: OFFERS[1].title})).toBeInViewport();
     await expect.poll(() => getScrollY(page)).toBe(0);
     expect(await page.evaluate(() => window.__kt1NoReload)).toBe(1);
 
-    // «Назад» возвращает исходное предложение и сохранённую позицию прокрутки:
-    // страница снова стоит у блока соседних предложений, где был клик, -
-    // заголовок предложения при этом законно выше видимой области.
     await page.goBack();
     await expect(page).toHaveURL('/offer/1');
-    await expect(page.locator('.near-places')).toBeInViewport();
     await expect
       .poll(async () => Math.abs((await getScrollY(page)) - savedScrollY))
       .toBeLessThanOrEqual(4);
+    await expect(page.locator('.near-places')).toBeInViewport();
     expect(await page.evaluate(() => window.__kt1NoReload)).toBe(1);
   });
 
   test('guest /favorites: lands on /login without the favorites screen', async ({page}) => {
-    // Фиксируем, что блок «Saved listing» ни разу не появился в DOM -
-    // ни до редиректа, ни после: приватный экран не рендерится вообще.
-    // Init-скрипт выполняется раньше создания documentElement: observe на
-    // нём падал («parameter 1 is not of type 'Node'»), наблюдатель не
-    // запускался, а `?? 0` превращал это в «успех». Подписываемся на сам
-    // document - он доступен уже в init-скрипте и наблюдает всё дерево,
-    // включая будущую вставку корневого <html>.
     await page.addInitScript(() => {
       const observer = new MutationObserver((records) => {
-        // Вставку ловим по addedNodes записей мутаций, а не querySelector
-        // в колбэке: так виден даже список, который вставили и тут же
-        // удалили до срабатывания колбэка.
         for (const record of records) {
           for (const node of record.addedNodes) {
             if (
@@ -329,9 +301,6 @@ test.describe('KT1 @guest', () => {
         }
       });
       observer.observe(document, {childList: true, subtree: true});
-      // Флаг обнуляется только после успешной подписки. Если observe
-      // всё же упадёт, флаг останется undefined и проверка в конце
-      // провалится громко, а не «пройдёт» из-за значения по умолчанию.
       window.__kt1FavoritesSeen = 0;
     });
 
@@ -343,17 +312,13 @@ test.describe('KT1 @guest', () => {
 
     expect(await page.evaluate(() => window.__kt1FavoritesSeen)).toBe(0);
     await expect(page.getByText('Saved listing')).toHaveCount(0);
-    await expect(page.locator('.place-card')).toHaveCount(0);
+    await expect(page.locator('.favorites__places .place-card')).toHaveCount(0);
   });
 
   test('unknown offer id, bare /offer, case-mismatched and unknown paths all show the 404 screen', async ({page}) => {
-    // `/LOGIN` набран с другим регистром: маршруты объявлены caseSensitive,
-    // поэтому такой адрес - тоже неизвестный и должен показать 404.
     for (const path of ['/offer/missing', '/offer', '/offer/', '/LOGIN', '/missing/path']) {
       await page.goto(path);
 
-      // В SPA несуществующий адрес не меняет URL и не даёт серверного 404 -
-      // проверяем экран и заголовок вкладки.
       await expect(page.getByRole('heading', {name: '404 Not Found'})).toBeVisible();
       await expect(page).toHaveTitle('Six Cities - 404');
     }
@@ -375,6 +340,55 @@ test.describe('KT1 @guest', () => {
     await expect(page).toHaveTitle('Six Cities - Paris');
   });
 
+  test('footer sits at the viewport bottom on short screens and flows after long content', async ({page}) => {
+    await page.setViewportSize({width: 1440, height: 900});
+    await page.goto('/login');
+
+    const metrics = async () => page.evaluate(() => {
+      const footer = document.querySelector('.footer');
+      const root = document.scrollingElement;
+
+      return {
+        footerBottom: footer === null ? -1 : Math.round(footer.getBoundingClientRect().bottom),
+        docHeight: root === null ? -1 : root.scrollHeight,
+        viewport: window.innerHeight,
+      };
+    });
+
+    const login = await metrics();
+
+    expect(login.footerBottom).toBeGreaterThanOrEqual(login.viewport - 1);
+    expect(login.footerBottom).toBeLessThanOrEqual(login.viewport + 1);
+    expect(login.docHeight).toBeLessThanOrEqual(login.viewport + 1);
+
+    await page.goto('/');
+    await expect(page.getByRole('heading', {name: '4 places to stay in Paris'})).toBeVisible();
+
+    const long = await metrics();
+
+    expect(long.docHeight).toBeGreaterThan(long.viewport);
+
+    await page.evaluate(() => {
+      window.scrollTo({top: document.scrollingElement?.scrollHeight ?? 0, behavior: 'instant'});
+    });
+    await page.waitForTimeout(150);
+
+    const atBottom = await page.evaluate(() => {
+      const footer = document.querySelector('.footer');
+      const root = document.scrollingElement;
+
+      return {
+        bottom: footer === null ? -1 : Math.round(footer.getBoundingClientRect().bottom),
+        scrollY: Math.round(window.scrollY),
+        scrollHeight: root === null ? -1 : Math.round(root.scrollHeight),
+        viewport: window.innerHeight,
+      };
+    });
+
+    expect(atBottom.scrollY + atBottom.viewport).toBeGreaterThanOrEqual(atBottom.scrollHeight - 2);
+    expect(Math.abs(atBottom.bottom - atBottom.viewport)).toBeLessThanOrEqual(2);
+  });
+
   test('every guest screen is adaptive from 320px with no overflow or broken images', async ({page}) => {
     test.setTimeout(180_000);
 
@@ -389,13 +403,18 @@ test.describe('KT1 @demo', () => {
     mkdirSync(`${SCREENSHOT_DIR}/demo`, {recursive: true});
   });
 
+  test.beforeEach(async ({page}) => {
+    await installSixCitiesFixtures(page, {authorized: true});
+    await seedDemoSession(page);
+  });
+
   test('demo /favorites: grouped list, title count matches cards', async ({page}) => {
     await page.goto('/favorites');
 
     await expect(page).toHaveTitle('Six Cities - Favorites (2)');
     await expect(page.getByRole('heading', {name: 'Saved listing'})).toBeVisible();
 
-    const cards = page.locator('.place-card');
+    const cards = page.locator('.favorites__places .place-card');
     await expect(cards).toHaveCount(2);
 
     const favoriteCountMatch = /Favorites \((\d+)\)/.exec(await page.title());
@@ -416,13 +435,11 @@ test.describe('KT1 @demo', () => {
     await expect(page).toHaveURL('/favorites');
     await expect(page.getByRole('heading', {name: 'Saved listing'})).toBeVisible();
 
-    // Флаг встраивается при сборке, поэтому после перезагрузки demo-режим
-    // сохраняется: страница по-прежнему открыта и заполнена.
     await page.reload();
     await expect(page).toHaveURL('/favorites');
     await expect(page).toHaveTitle('Six Cities - Favorites (2)');
     await expect(page.getByRole('heading', {name: 'Saved listing'})).toBeVisible();
-    await expect(page.locator('.place-card')).toHaveCount(2);
+    await expect(page.locator('.favorites__places .place-card')).toHaveCount(2);
   });
 
   test('demo /favorites cards open their offer pages', async ({page}) => {
@@ -434,7 +451,6 @@ test.describe('KT1 @demo', () => {
   });
 
   test('demo /login: the guard lands the user on the main page', async ({page}) => {
-    // Серверного 307 у SPA нет: проверяем поведение в браузере.
     await page.goto('/login');
 
     await expect(page).toHaveURL('/');

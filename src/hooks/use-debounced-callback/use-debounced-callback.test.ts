@@ -2,10 +2,6 @@ import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {useDebouncedCallback} from './use-debounced-callback';
 
-// Тесты H1 (useDebouncedCallback) на фейковых таймерах: отложенный вызов,
-// перезапуск таймера при частых вызовах, flush/cancel, смена fn во время
-// ожидания, отсутствие вызовов после размонтирования.
-
 const DELAY = 500;
 
 beforeEach(() => {
@@ -65,7 +61,6 @@ describe('useDebouncedCallback', () => {
     });
     expect(fn).toHaveBeenCalledExactlyOnceWith('house');
 
-    // После flush отложенного вызова не остаётся.
     act(() => {
       vi.advanceTimersByTime(DELAY * 2);
     });
@@ -121,7 +116,6 @@ describe('useDebouncedCallback', () => {
       result.current('house');
     });
 
-    // fn поменялся во время ожидания: сработать должна новая версия.
     rerender({fn: secondFn});
     act(() => {
       vi.advanceTimersByTime(DELAY);

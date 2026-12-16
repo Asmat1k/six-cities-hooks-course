@@ -14,16 +14,20 @@ import {
 } from '@/app/store';
 import {API_SERVER_UNAVAILABLE_MESSAGE} from '@/shared/api/api-errors';
 
-// M8 (этап 11): данные страницы предложения через loader React Router 8.
-// Loader сам вызывает thunk-и Redux и передаёт им отмену: при уходе с
-// маршрута или новом переходе роутер отменяет request.signal, а слушатель
-// вызывает promise.abort() у всех трёх thunk-ов (Д20). Отменённая загрузка
-// не ошибка и не попадает в состояние (редьюсер игнорирует её реакции).
-//
-// Ждём все три запроса, чтобы страница получила согласованный снимок
-// предложения, соседей и отзывов; ошибка отдельной секции не валит маршрут,
-// а остаётся её статусом на странице. 404 основного предложения и сетевой
-// сбой превращаются в Response для errorElement маршрута.
+class RouteResponseError extends Error {
+  readonly status: number;
+  readonly statusText: string;
+  readonly data: unknown;
+  readonly internal = false;
+
+  constructor(data: unknown, init: {status: number; statusText: string}) {
+    super(typeof data === 'string' ? data : init.statusText);
+    this.name = 'RouteResponseError';
+    this.status = init.status;
+    this.statusText = init.statusText;
+    this.data = data;
+  }
+}
 
 export interface OfferLoaderData {
   offerId: string;
@@ -73,13 +77,10 @@ export function createOfferLoader(store: AppStore) {
         const rejection: OfferRejection | undefined = offerResult.payload;
 
         if (rejection?.kind === 'not-found') {
-          // React Router распознаёт Response как ответ-errorElement маршрута.
-          // eslint-disable-next-line @typescript-eslint/only-throw-error
-          throw new Response(rejection.message, {status: 404, statusText: 'Not Found'});
+          throw new RouteResponseError(rejection.message, {status: 404, statusText: 'Not Found'});
         }
 
-        // eslint-disable-next-line @typescript-eslint/only-throw-error
-        throw new Response(rejection?.message ?? API_SERVER_UNAVAILABLE_MESSAGE, {
+        throw new RouteResponseError(rejection?.message ?? API_SERVER_UNAVAILABLE_MESSAGE, {
           status: 503,
           statusText: 'Service Unavailable',
         });

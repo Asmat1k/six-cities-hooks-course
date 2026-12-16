@@ -2,10 +2,6 @@ import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {useDebouncedValue} from './use-debounced-value';
 
-// Тесты H1 (useDebouncedValue) на фейковых таймерах: значение не меняется
-// раньше delay; частый ввод перезапускает таймер; после размонтирования
-// ничего не срабатывает.
-
 const DELAY = 500;
 
 beforeEach(() => {
@@ -63,7 +59,6 @@ describe('useDebouncedValue', () => {
       vi.advanceTimersByTime(300);
     });
 
-    // 300 + 300 < 500 от последнего ввода: второе значение не успело примениться.
     expect(result.current).toBe('first');
 
     act(() => {
@@ -84,8 +79,6 @@ describe('useDebouncedValue', () => {
       vi.advanceTimersByTime(DELAY * 2);
     });
 
-    // Отложенное значение так и не применилось: cleanup снял таймер до
-    // размонтирования, состояние хука осталось на «first».
     expect(result.current).toBe('first');
   });
 });

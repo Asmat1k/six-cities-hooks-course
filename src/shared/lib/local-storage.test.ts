@@ -7,10 +7,6 @@ import {
 } from './local-storage';
 import {LEGACY_STORAGE_PREFIX, STORAGE_PREFIX} from '@/shared/config/variant';
 
-// Регрессия модуля миграции H6/H8 (shared/lib/local-storage.ts). Ключи
-// строятся из констант, чтобы пережить смену префикса: новый ключ -
-// six-cities-*, legacy - sc-charlie-*.
-
 const NEW_KEY = `${STORAGE_PREFIX}-draft-1`;
 const LEGACY_KEY = `${LEGACY_STORAGE_PREFIX}-draft-1`;
 const LEGACY_VALUE = JSON.stringify({rating: 5, text: 'Perfect stay'});
@@ -42,7 +38,6 @@ describe('local-storage legacy migration', () => {
     window.localStorage.setItem(LEGACY_KEY, LEGACY_VALUE);
 
     expect(readStorageItem(NEW_KEY, isValidDraft)).toBe(LEGACY_VALUE);
-    // Чистое чтение: не создаёт новый ключ и не трогает legacy.
     expect(window.localStorage.getItem(NEW_KEY)).toBeNull();
     expect(window.localStorage.getItem(LEGACY_KEY)).toBe(LEGACY_VALUE);
   });

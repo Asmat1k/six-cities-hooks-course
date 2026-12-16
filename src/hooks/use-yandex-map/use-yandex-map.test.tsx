@@ -4,11 +4,6 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {LngLat, YandexMapCity, YandexMapPoint} from './use-yandex-map';
 import {useYandexMap} from './use-yandex-map';
 
-// Тесты хука H5 с мок-объектом JS API: карта создаётся один раз; смена
-// города двигает только центр; смена activeOfferId - только маркеры, без
-// map.update; при размонтировании вызывается destroy; ошибка загрузки
-// отдаёт 'error'; без ключа загрузчик не вызывается вовсе.
-
 interface FakeMapCall {
   kind: 'create';
   center: LngLat;
@@ -200,8 +195,6 @@ describe('useYandexMap', () => {
       await Promise.resolve();
     });
 
-    // Обе карты созданы, каждая со своим центром. «Скрипт один на всё
-    // приложение» проверяет load-yandex-maps.test.ts на настоящем загрузчике.
     expect(countCalls('create')).toBe(2);
     expect(calls.filter((call) => call.kind === 'create').map((call) => call.center)).toEqual(
       expect.arrayContaining([
@@ -260,7 +253,6 @@ describe('useYandexMap', () => {
       await Promise.resolve();
     });
 
-    // Только маркеры: ни карты, ни update, ни новых маркеров.
     expect(countCalls('marker')).toBe(markersBefore);
     expect(countCalls('update')).toBe(updatesBefore);
     expect(activeElement?.classList.contains('marker--active')).toBe(false);
@@ -268,9 +260,6 @@ describe('useYandexMap', () => {
   });
 
   it('reapplies the active class after markers are rebuilt with the same active id', async () => {
-    // Новый массив точек с теми же id (например, список предложений
-    // пересчитался в Redux): маркеры пересобраны - подсветка обязана
-    // вернуться на НОВЫЙ элемент активного маркера.
     const {rerender} = await renderMap({activeOfferId: 'p1'});
 
     rerender(<MapProbe city={PARIS} offers={[makePoint('p1'), makePoint('p2')]} activeOfferId="p1" />);

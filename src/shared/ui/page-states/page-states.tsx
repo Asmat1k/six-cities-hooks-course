@@ -1,8 +1,3 @@
-// Служебные состояния страниц (markup/states.html): блок загрузки и
-// экран ошибки сервера с кнопкой «Try again». Используются главной,
-// страницей предложения, избранным и проверкой сеанса при старте -
-// одинаковые состояния на всех экранах.
-
 export function PageLoader({text = 'Loading…'}: {text?: string}) {
   return (
     <div className="loader" role="status">

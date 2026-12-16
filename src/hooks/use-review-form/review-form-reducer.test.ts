@@ -8,9 +8,6 @@ import {
   type ReviewFormState,
 } from './review-form-reducer';
 
-// Тесты редьюсера H8: он тестируется отдельно как чистая функция - все
-// переходы автомата и игнорирование недопустимых переходов.
-
 const VALID_TEXT = 'A'.repeat(MIN_REVIEW_TEXT_LENGTH);
 
 const validState: ReviewFormState = {

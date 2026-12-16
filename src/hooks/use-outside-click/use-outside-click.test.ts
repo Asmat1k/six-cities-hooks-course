@@ -4,12 +4,6 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {useRef} from 'react';
 import {useOutsideClick} from './use-outside-click';
 
-// Тесты H3 (useOutsideClick): клик внутри - не закрывает, снаружи -
-// закрывает; подписка на document есть только при isActive; новый handler
-// на каждом рендере не пересоздаёт подписку; после закрытия и размонтирования
-// обработчики сняты.
-
-// Проба без JSX: файл .ts, поэтому разметка собрана через createElement.
 function renderHookWithRef(handler: () => void, isActive: boolean) {
   function Probe() {
     const ref = useRef<HTMLDivElement>(null);
@@ -48,7 +42,6 @@ describe('useOutsideClick', () => {
     fireEvent.mouseDown(document.body);
     fireEvent.mouseDown(screen.getByTestId('inside'));
 
-    // Один раз - только по первому «снаружи».
     expect(handler).toHaveBeenCalledTimes(1);
   });
 

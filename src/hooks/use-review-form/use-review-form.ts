@@ -9,18 +9,6 @@ import {
   type ReviewFormStatus,
 } from './review-form-reducer';
 
-// H8. `useReviewForm(offerId, submitReview)` - форма отзыва как конечный
-// автомат на useReducer (editing -> submitting -> success | error), где
-// черновик {rating, text} живёт в localStorage через наш usePersistentState
-// (H6) под ключом `<prefix>-draft-<offerId>` (префикс six-cities; старый
-// sc-charlie-draft-<offerId> мигрирует при чтении). После успешной отправки черновик удаляется, при
-// ошибке - сохраняется, данные не теряются.
-//
-// Отправка: по умолчанию - заглушка с задержкой (setTimeout + промис, без
-// реального запроса), как требует этап 4; тесты и этап 7 подставляют свою
-// функцию вторым аргументом. Хук рассчитан на монтирование под конкретный
-// offerId: при смене предложения потребитель монтирует форму заново (key).
-
 export interface ReviewDraft {
   rating: number;
   text: string;
@@ -40,8 +28,6 @@ export function isReviewDraft(value: unknown): value is ReviewDraft {
   return typeof value.rating === 'number' && typeof value.text === 'string';
 }
 
-// Задержка заглушки: заметная, чтобы состояние «форма заблокирована» было
-// видно и на экране, и в тестах.
 export const SUBMIT_STUB_DELAY_MS = 1000;
 
 export function submitReviewStub(): Promise<void> {
@@ -52,7 +38,7 @@ export function submitReviewStub(): Promise<void> {
   });
 }
 
-export type SubmitReview = () => Promise<void>;
+export type SubmitReview = (values: ReviewDraft) => Promise<void>;
 
 export interface UseReviewFormResult {
   rating: number;
@@ -62,7 +48,7 @@ export interface UseReviewFormResult {
   isValid: boolean;
   setRating: (rating: number) => void;
   setText: (text: string) => void;
-  submit: () => void;
+  submit: () => Promise<boolean>;
 }
 
 function draftToState(draft: ReviewDraft): ReviewFormState {
@@ -84,24 +70,12 @@ export function useReviewForm(offerId: string, submitReview: SubmitReview = subm
 
   const [state, dispatch] = useReducer(reviewFormReducer, draft, draftToState);
 
-  // Синхронная блокировка отправки. Статус в замыкании не обновляется до
-  // следующего рендера: два submit() в одном тике (двойной клик/Enter до
-  // перерисовки) оба видели бы editing и запускали бы submitReview дважды -
-  // редьюсер отбрасывает второй SUBMIT, но не побочный эффект. Метка
-  // ставится до вызова и снимается по завершении промиса, поэтому повтор
-  // после ошибки снова проходит.
   const isSubmittingRef = useRef(false);
 
-  // Локальная правка помечается синхронно, до коммита. В одном батче поля
-  // и черновик на миг расходятся (черновик пишет эффект ниже), и без метки
-  // синхронизация ниже приняла бы свежие поля за внешнее изменение и
-  // откатила бы их к старому черновику. Метка живёт ровно до своего
-  // коммита, где эффект записи её снимает.
   const isLocalEditRef = useRef(false);
+  const isDraftRemovalRef = useRef(false);
 
   function applyLocalEdit(action: ReviewFormAction) {
-    // Редьюсер сам решает, применим ли переход: во время отправки форма
-    // заблокирована - отклонённая правка не помечается и не пишет черновик.
     const next = reviewFormReducer(state, action);
 
     if (next === state) {
@@ -112,12 +86,13 @@ export function useReviewForm(offerId: string, submitReview: SubmitReview = subm
     dispatch(action);
   }
 
-  // Входящее обновление черновика (H6): событие storage из другой вкладки
-  // или внешний removeItem меняет draft в usePersistentState - поля
-  // следуют за ним. Синхронизация только читает черновик, ничего не
-  // записывая: ключ, удалённый другой вкладкой, не оживает.
   useEffect(() => {
     if (isLocalEditRef.current) {
+      return;
+    }
+
+    if (isDraftRemovalRef.current) {
+      isDraftRemovalRef.current = false;
       return;
     }
 
@@ -128,9 +103,6 @@ export function useReviewForm(offerId: string, submitReview: SubmitReview = subm
     dispatch({type: 'SYNC_DRAFT', rating: draft.rating, text: draft.text});
   }, [draft, state]);
 
-  // Черновик пишется только локальными правками, и только из фактического
-  // состояния после коммита: несколько правок в одном батче всё равно дают
-  // один черновик с итоговыми полями, а не с замыканием первой из них.
   useEffect(() => {
     if (!isLocalEditRef.current) {
       return;
@@ -140,31 +112,34 @@ export function useReviewForm(offerId: string, submitReview: SubmitReview = subm
     setDraft({rating: state.rating, text: state.text});
   }, [state, setDraft]);
 
-  const submit = useCallback(() => {
+  const submit = useCallback((): Promise<boolean> => {
     if (isSubmittingRef.current) {
-      return;
+      return Promise.resolve(false);
     }
 
     const canSubmit = state.status === 'editing' || state.status === 'error';
 
     if (!canSubmit || !isReviewFormValid(state)) {
-      return;
+      return Promise.resolve(false);
     }
 
     isSubmittingRef.current = true;
     dispatch({type: 'SUBMIT'});
 
-    submitReview()
+    return submitReview({rating: state.rating, text: state.text.trim()})
       .then(() => {
         isSubmittingRef.current = false;
-        // Черновик отправлен - ключ стирается в одном батче с SUBMIT_SUCCESS:
-        // раздельные записи дали бы мигание «очищено - снова заполнено».
+        isDraftRemovalRef.current = true;
         removeDraft();
         dispatch({type: 'SUBMIT_SUCCESS'});
+
+        return true;
       })
       .catch(() => {
         isSubmittingRef.current = false;
         dispatch({type: 'SUBMIT_FAILURE', error: 'Something went wrong while sending your review. Please try again.'});
+
+        return false;
       });
   }, [state, submitReview, removeDraft]);
 

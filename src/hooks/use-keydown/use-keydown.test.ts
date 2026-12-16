@@ -2,11 +2,6 @@ import {fireEvent, renderHook} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {useKeydown} from './use-keydown';
 
-// Тесты H3 (useKeydown): событие нужной клавиши доезжает до обработчика,
-// соседние клавиши - нет; подписка на document есть только при isActive;
-// новый handler на каждом рендере не пересоздаёт подписку; смена key
-// переслушивает новую клавишу; после размонтирования обработчики сняты.
-
 function pressKey(key: string) {
   fireEvent.keyDown(document, {key});
 }

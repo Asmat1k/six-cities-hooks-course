@@ -17,11 +17,7 @@ import {
   selectReviewsStatus,
 } from './offer-slice';
 import {createTestStore} from './create-test-store';
-
-// Тесты страницы предложения (этап 7, H2): три отдельных запроса, 404 ->
-// not-found, сетевой сбой -> error, и главная регрессия - ОТМЕНА НЕ
-// ОШИБКА: promise.abort() летящего запроса оставляет состояние без
-// сообщения о сбое. Сервер подменяется axios-mock-adapter.
+import {toggleFavorite} from './favorites-slice';
 
 function makeOffer(id: string): Offer {
   return {
@@ -113,9 +109,6 @@ describe('offer page reducer and thunks', () => {
     expect(selectOfferError(store.getState())).not.toBeNull();
   });
 
-  // H2 (docs/TASKS.md:234): автоповтор идёт при сетевом сбое, таймауте и
-  // ответе 5xx - не больше `retries` раз; остальные ответы - не повторять.
-  // Классификация "retriable" живёт в payload отказа и читается useOfferLoader.
   it('marks a network failure as retriable', async () => {
     const {store, mock} = createTestStore();
 
@@ -135,7 +128,6 @@ describe('offer page reducer and thunks', () => {
       const result = await store.dispatch(fetchOffer({offerId: '1'}));
       const rejection = result.payload as {kind: string; retriable?: boolean};
 
-      // 5xx - это «сервер недоступен» (error), а не «данных нет» (not-found).
       expect(result.meta.requestStatus).toBe('rejected');
       expect(rejection.kind).toBe('error');
       expect(rejection.retriable).toBe(true);
@@ -146,8 +138,6 @@ describe('offer page reducer and thunks', () => {
   it('marks a request timeout as retriable (H2 - axios timeout has no response)', async () => {
     const {store, mock} = createTestStore();
 
-    // Таймаут axios (REQUEST_TIMEOUT_MS=5000) даёт ошибку без response ->
-    // та же ветка isNetworkError, что и обрыв сети -> повторяемый запрос.
     mock.onGet('/offers/1').timeout();
 
     const result = await store.dispatch(fetchOffer({offerId: '1'}));
@@ -168,7 +158,6 @@ describe('offer page reducer and thunks', () => {
   it('ignores an aborted request: cancellation is not an error', async () => {
     const {store, mock} = createTestStore();
 
-    // Объект-держатель: TS не сужает тип свойства после объявления.
     const deferred: {reject: null | ((error: Error) => void)} = {reject: null};
     mock.onGet('/offers/1').reply(() => new Promise((_resolve, reject) => {
       deferred.reject = reject;
@@ -180,16 +169,11 @@ describe('offer page reducer and thunks', () => {
       expect(deferred.reject).not.toBeNull();
     });
 
-    // Смена id: предыдущий запрос отменяется (H2).
     request.abort();
     deferred.reject?.(new Error('canceled'));
-    // Отмена видна в метке реакции (тип объединения сужаем вручную:
-    // вызов abort не меняет статический тип промиса).
     const action = (await request) as {meta: {aborted?: boolean}};
 
     expect(action.meta.aborted).toBe(true);
-    // Отменённый ответ не перевёл страницу ни в ошибку, ни в успех:
-    // она остаётся ждать данные нового цикла.
     expect(['idle', 'loading']).toContain(selectOfferStatus(store.getState()));
     expect(selectOfferError(store.getState())).toBeNull();
   });
@@ -238,5 +222,57 @@ describe('offer page reducer and thunks', () => {
 
     expect(mock.history.post[0].headers?.['X-Token']).toBe('token-77');
     window.localStorage.clear();
+  });
+
+  it('confirms a bookmarked neighbour in the nearby list without a reload (#100)', async () => {
+    const {store, mock} = createTestStore();
+    const neighbours: OfferPreview[] = ['n1', 'n2'].map((id) => ({
+      id,
+      title: `Neighbour ${id}`,
+      type: 'apartment' as const,
+      price: 100,
+      previewImage: '/img/offers/6.jpg',
+      city: {name: 'Paris', location: {latitude: 48.85, longitude: 2.35, zoom: 10}},
+      location: {latitude: 48.85, longitude: 2.35, zoom: 12},
+      isFavorite: false,
+      isPremium: false,
+      rating: 4,
+    }));
+
+    mock.onGet('/offers/1/nearby').reply(200, neighbours);
+    await store.dispatch(fetchNearbyOffers({offerId: '1'}));
+    expect(selectNearbyOffers(store.getState()).map((offer) => offer.isFavorite)).toEqual([false, false]);
+
+    mock.onPost('/favorite/n1/1').reply(201, {...neighbours[0], isFavorite: true});
+    await store.dispatch(toggleFavorite({offerId: 'n1', status: true}));
+
+    const updated = selectNearbyOffers(store.getState());
+
+    expect(updated.find((offer) => offer.id === 'n1')?.isFavorite).toBe(true);
+    expect(updated.find((offer) => offer.id === 'n2')?.isFavorite).toBe(false);
+  });
+
+  it('keeps the nearby flags when the bookmark request fails (#100 rollback)', async () => {
+    const {store, mock} = createTestStore();
+    const neighbours: OfferPreview[] = ['n1', 'n2'].map((id) => ({
+      id,
+      title: `Neighbour ${id}`,
+      type: 'apartment' as const,
+      price: 100,
+      previewImage: '/img/offers/6.jpg',
+      city: {name: 'Paris', location: {latitude: 48.85, longitude: 2.35, zoom: 10}},
+      location: {latitude: 48.85, longitude: 2.35, zoom: 12},
+      isFavorite: false,
+      isPremium: false,
+      rating: 4,
+    }));
+
+    mock.onGet('/offers/1/nearby').reply(200, neighbours);
+    await store.dispatch(fetchNearbyOffers({offerId: '1'}));
+
+    mock.onPost('/favorite/n1/1').reply(500);
+    await store.dispatch(toggleFavorite({offerId: 'n1', status: true}));
+
+    expect(selectNearbyOffers(store.getState()).map((offer) => offer.isFavorite)).toEqual([false, false]);
   });
 });

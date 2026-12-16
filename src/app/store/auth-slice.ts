@@ -1,25 +1,20 @@
 import {createAsyncThunk, createSlice} from '@reduxjs/toolkit';
 import type {AxiosInstance} from 'axios';
 import type {AuthInfo} from '@/entities/user';
-import {getApiErrorStatus, extractApiErrorMessage} from '@/shared/api/api-errors';
+import {
+  API_SERVER_UNAVAILABLE_MESSAGE,
+  extractApiErrorMessage,
+  getApiErrorStatus,
+} from '@/shared/api/api-errors';
 import {readToken, removeToken, saveToken} from '@/shared/api/token';
 import type {AppStoreState} from './root-state';
 
-// Сессия пользователя (этап 7): проверка при старте (GET /login по токену
-// из localStorage), вход (POST /login), выход (DELETE /logout). Статус
-// живёт в Redux, им же руководствуются приватный маршрут и шапка.
-
 export interface AuthState {
   authInfo: AuthInfo | null;
-  // Идёт проверка сеанса при старте (GET /login по токену).
   isChecking: boolean;
-  // Токен, для которого сеанс уже подтверждён (GET /login, вход, выход -
-  // выход подтверждает «без токена»). Маршруты сравнивают его с текущим
-  // токеном в хранилище: совпадение значит, что статусу сессии можно
-  // верить, иначе приватный маршрут отправит вошедшего на /login до
-  // ответа сервера.
   verifiedToken: string | null;
   loginError: string | null;
+  sessionError: string | null;
 }
 
 const initialState: AuthState = {
@@ -27,41 +22,40 @@ const initialState: AuthState = {
   isChecking: false,
   verifiedToken: null,
   loginError: null,
+  sessionError: null,
 };
 
 export const AUTH_LOGIN_ERROR_MESSAGE =
   'We could not sign you in. Please check your email and password.';
 
-// Итог проверки сеанса: не только пользователь, но и токен, для которого
-// этот итог верен. После 401 токен удалён - подтверждён «без токена».
 export interface SessionCheckResult {
   authInfo: AuthInfo | null;
   verifiedToken: string | null;
 }
 
-export const checkAuth = createAsyncThunk<SessionCheckResult, undefined, {extra: AxiosInstance}>(
-  'auth/checkAuth',
-  async (_, {extra: api}) => {
-    // Токена нет - проверять нечего: гость без запроса.
-    if (readToken() === null) {
+export const checkAuth = createAsyncThunk<
+  SessionCheckResult,
+  undefined,
+  {extra: AxiosInstance; rejectValue: {message: string}}
+>('auth/checkAuth', async (_, {extra: api, rejectWithValue}) => {
+  if (readToken() === null) {
+    return {authInfo: null, verifiedToken: null};
+  }
+
+  try {
+    const {data} = await api.get<AuthInfo>('/login');
+
+    return {authInfo: data, verifiedToken: readToken()};
+  } catch (error) {
+    if (getApiErrorStatus(error) === 401) {
+      removeToken();
+
       return {authInfo: null, verifiedToken: null};
     }
 
-    try {
-      const {data} = await api.get<AuthInfo>('/login');
-
-      return {authInfo: data, verifiedToken: readToken()};
-    } catch (error) {
-      // 401 - токен недействителен, убираем его. Сетевая ошибка токен
-      // не портит: после восстановления сети пользователь войдёт заново.
-      if (getApiErrorStatus(error) === 401) {
-        removeToken();
-      }
-
-      return {authInfo: null, verifiedToken: readToken()};
-    }
-  },
-);
+    return rejectWithValue({message: extractApiErrorMessage(error)});
+  }
+});
 
 export interface LoginCredentials {
   email: string;
@@ -76,7 +70,6 @@ export const login = createAsyncThunk<
   try {
     const {data} = await api.post<AuthInfo>('/login', credentials);
 
-    // Токен пришёл - сохраняем: дальше его несёт перехватчик axios.
     saveToken(data.token);
 
     return data;
@@ -85,19 +78,22 @@ export const login = createAsyncThunk<
   }
 });
 
-export const logout = createAsyncThunk<null, undefined, {extra: AxiosInstance}>(
+export const logout = createAsyncThunk<string | null, undefined, {extra: AxiosInstance}>(
   'auth/logout',
   async (_, {extra: api}) => {
+    const tokenAtStart = readToken();
+
     try {
       await api.delete('/logout');
     } catch {
-      // Сеть недоступна - локальный сеанс всё равно завершаем: токен
-      // удалён ниже, сервер по нему больше ничего не подтвердит.
+      void 0;
     }
 
-    removeToken();
+    if (readToken() === tokenAtStart) {
+      removeToken();
+    }
 
-    return null;
+    return tokenAtStart;
   },
 );
 
@@ -109,15 +105,19 @@ const authSlice = createSlice({
     builder
       .addCase(checkAuth.pending, (state) => {
         state.isChecking = true;
+        state.sessionError = null;
       })
       .addCase(checkAuth.fulfilled, (state, action) => {
         state.authInfo = action.payload.authInfo;
         state.verifiedToken = action.payload.verifiedToken;
         state.isChecking = false;
+        state.sessionError = null;
       })
-      .addCase(checkAuth.rejected, (state) => {
+      .addCase(checkAuth.rejected, (state, action) => {
         state.authInfo = null;
+        state.verifiedToken = null;
         state.isChecking = false;
+        state.sessionError = action.payload?.message ?? API_SERVER_UNAVAILABLE_MESSAGE;
       })
       .addCase(login.pending, (state) => {
         state.loginError = null;
@@ -125,18 +125,29 @@ const authSlice = createSlice({
       .addCase(login.fulfilled, (state, action) => {
         state.authInfo = action.payload;
         state.loginError = null;
-        // Свежий вход подтверждён самим ответом POST /login.
         state.verifiedToken = action.payload.token;
+        state.sessionError = null;
       })
       .addCase(login.rejected, (state, action) => {
         state.loginError = action.payload?.message ?? AUTH_LOGIN_ERROR_MESSAGE;
       })
       .addCase(logout.pending, (state) => {
-        // Локальный выход мгновенный: шапка перестаёт показывать email,
-        // токен удаляется в thunk-е, DELETE /logout доезжает фоном.
         state.authInfo = null;
-        // Гость по построению - «без токена» подтверждён самим выходом.
+        state.sessionError = null;
+      })
+      .addCase(logout.fulfilled, (state, action) => {
+        if (action.payload === null) {
+          if (state.authInfo !== null) {
+            return;
+          }
+        } else if (state.verifiedToken !== action.payload) {
+          return;
+        }
+
+        state.authInfo = null;
         state.verifiedToken = null;
+        state.sessionError = null;
+        state.loginError = null;
       });
   },
 });
@@ -148,3 +159,5 @@ export const selectIsCheckingAuth = (state: {auth: AuthState}): boolean => state
 export const selectVerifiedToken = (state: {auth: AuthState}): string | null =>
   state.auth.verifiedToken;
 export const selectLoginError = (state: {auth: AuthState}): string | null => state.auth.loginError;
+export const selectAuthCheckError = (state: {auth: AuthState}): string | null =>
+  state.auth.sessionError;

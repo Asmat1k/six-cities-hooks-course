@@ -3,16 +3,10 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {SUBMIT_STUB_DELAY_MS, useReviewForm, type SubmitReview} from './use-review-form';
 import {STORAGE_PREFIX} from '@/shared/config/variant';
 
-// Тесты хука H8: отправка через заглушку с задержкой, ошибка с сохранением
-// данных, повторная отправка, черновик в localStorage под ключом
-// `<prefix>-draft-<offerId>` (вариант 3: префикс sc-charlie).
-
 const VALID_TEXT = 'A quiet cozy place with everything we needed for the weekend.';
 const OFFER_ID = '1';
 const DRAFT_KEY = `${STORAGE_PREFIX}-draft-${OFFER_ID}`;
 
-// Фабрики отправки для тестов: с задержкой, мгновенная, падающая и
-// «вечная» - вынесены на уровень модуля, чтобы не растить вложенность.
 function delayedSubmit(delay: number): SubmitReview {
   return () =>
     new Promise((resolve) => {
@@ -26,14 +20,12 @@ const instantSubmit: SubmitReview = () => Promise.resolve();
 const failingSubmit: SubmitReview = () => Promise.reject(new Error('offline'));
 const neverResolvingSubmit: SubmitReview = () =>
   new Promise(() => {
-    // Преднамеренно незавершённый промис: отправка не заканчивается.
+    void 0;
   });
 
-// Отправка + промывка микрозадач: catch-обработчик ошибки успевает
-// отработать до проверок.
 function submitAndFlush(result: {current: ReturnType<typeof useReviewForm>}): Promise<void> {
   return act(() => {
-    result.current.submit();
+    void result.current.submit();
     return Promise.resolve();
   });
 }
@@ -101,12 +93,11 @@ describe('useReviewForm', () => {
     });
 
     act(() => {
-      result.current.submit();
+      void result.current.submit();
     });
     expect(result.current.status).toBe('submitting');
     expect(result.current.isValid).toBe(true);
 
-    // Черновик ещё на месте: отправка не завершилась.
     expect(window.localStorage.getItem(DRAFT_KEY)).not.toBeNull();
 
     await act(async () => {
@@ -128,11 +119,9 @@ describe('useReviewForm', () => {
       result.current.setText(VALID_TEXT);
     });
 
-    // Оба вызова - в одном тике, до следующего рендера: замыкание ещё видит
-    // editing, поэтому от двойной отправки защищает только синхронная метка.
     act(() => {
-      result.current.submit();
-      result.current.submit();
+      void result.current.submit();
+      void result.current.submit();
     });
 
     expect(submitReview).toHaveBeenCalledTimes(1);
@@ -152,10 +141,9 @@ describe('useReviewForm', () => {
     });
 
     act(() => {
-      result.current.submit();
+      void result.current.submit();
     });
 
-    // Оценка не выбрана - кнопка неактивна, отправки нет.
     expect(result.current.status).toBe('editing');
     expect(submitReview).not.toHaveBeenCalled();
   });
@@ -174,7 +162,6 @@ describe('useReviewForm', () => {
     expect(result.current.error).not.toBeNull();
     expect(result.current.rating).toBe(4);
     expect(result.current.text).toBe(VALID_TEXT);
-    // Черновик при ошибке не пропал.
     expect(window.localStorage.getItem(DRAFT_KEY)).not.toBeNull();
   });
 
@@ -233,7 +220,7 @@ describe('useReviewForm', () => {
     });
 
     act(() => {
-      result.current.submit();
+      void result.current.submit();
     });
 
     act(() => {

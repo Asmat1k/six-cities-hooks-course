@@ -1,57 +1,22 @@
-import {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from 'react';
+import {createContext, use, useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {startTransition, useOptimistic} from 'react';
 import {useNavigate} from 'react-router';
-import {selectAuthInfo, selectFavoriteIds, toggleFavorite} from '@/app/store';
+import {
+  clearFavoriteIntent,
+  selectAuthInfo,
+  selectConfirmedFavoriteIds,
+  setFavoriteIntent,
+  toggleFavorite,
+} from '@/app/store';
 import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
-
-// H9. `useOptimisticFavorite(offerId, isFavorite)` - оптимистичное
-// избранное: ТОЛЬКО иконка кнопки меняется СРАЗУ, не дожидаясь сервера;
-// счётчик в шапке и список /favorites обновляются через Redux после
-// подтверждения POST. При ошибке иконка откатывается к подтверждённому
-// состоянию и показывается сообщение (тост).
-//
-// M5 (React 19.0): внутренний слой переведён на useOptimistic поверх
-// подтверждённого состояния Redux. Подтверждение - срез favorites (множество
-// id из ответов GET /offers, GET /favorite и POST /favorite); намерения -
-// useOptimistic с чистым редьюсером, которому передаётся АБСОЛЮТНОЕ
-// намерение {id, status, revision}, а не toggle: каждое намерение
-// уникально (ревизия монотонна), вытесненная ревизия не применяется
-// повторно при наложении переходов. Область useOptimistic - только
-// иконка (intents для useOptimisticFavorite); счётчик и /favorites читают
-// подтверждённое состояние Redux.
-//
-// Откат ручного UI-слоя удалён: оптимистичное обновление вызывается
-// внутри startTransition(async ...) и переход ждёт разрешения СВОЕГО
-// намерения очередью; когда переход завершается, useOptimistic сам
-// возвращается к подтверждённой базе - при успехе она уже совпала с
-// намерением, при ошибке намерение исчезает и кнопка/счётчик честно
-// откатываются. Подтверждённая база остаётся единственным источником
-// правды.
-//
-// Снаружи не изменилось ничего (контракт - тесты хука):
-//   - сериализация POST по id: по каждому предложению летит максимум
-//     один запрос, цикл очереди дорабатывает каждое желание после
-//     ответа - итог быстрых кликов совпадает с последним намерением
-//     пользователя и с сервером;
-//   - сверка с сервером: цикл завершается, только когда подтверждённое
-//     состояние совпало с желанием;
-//   - ответы «старой сессии» отсекаются (вход/выход в полёте);
-//   - гость уходит на /login БЕЗ запроса на изменение.
-//
-// Компоненты в изоляции (без провайдера - unit-тесты карточек) получают
-// честную деградацию: подтверждённое состояние и кнопка без действия;
-// в приложении провайдер один, в каркасе.
 
 export const FAVORITE_TOGGLE_ERROR_MESSAGE = 'Could not update favorites. Try again';
 
-// Значения намерений опциональны: у id без намерения нет записи.
 export type FavoriteIntents = Readonly<Partial<Record<string, boolean>>>;
 
 interface OptimisticFavoritesContextValue {
-  // Активные намерения по id: что должен видеть пользователь ПРЯМО СЕЙЧАС.
   intents: FavoriteIntents;
-  // id с летящим запросом (для блокировки повторов и статуса кнопки).
   pendingIds: readonly string[];
   toggle: (offerId: string, confirmedIsFavorite: boolean) => void;
   error: string | null;
@@ -60,8 +25,6 @@ interface OptimisticFavoritesContextValue {
 
 const OptimisticFavoritesContext = createContext<OptimisticFavoritesContextValue | null>(null);
 
-// Абсолютное намерение для чистого редьюсера: не «переключи», а «стало
-// так», с монотонной ревизией.
 interface FavoriteIntentAction {
   id: string;
   status: boolean;
@@ -70,15 +33,11 @@ interface FavoriteIntentAction {
 
 interface OptimisticFavoritesState {
   intents: Record<string, boolean>;
-  // Последняя применённая ревизия по id: вытесненные (завершённые)
-  // намерения не применяются повторно при наложении переходов.
   revisions: Record<string, number>;
 }
 
 const EMPTY_OPTIMISTIC_STATE: OptimisticFavoritesState = {intents: {}, revisions: {}};
 
-// Редьюсер чистый и абсолютный: последняя ревизия побеждает, устаревшая
-// игнорируется.
 function optimisticFavoritesReducer(
   state: OptimisticFavoritesState,
   action: FavoriteIntentAction,
@@ -95,8 +54,6 @@ function optimisticFavoritesReducer(
   };
 }
 
-// Ожидание id: переход, применивший намерение, ждёт, когда очередь
-// доработает до него.
 type SettleWaiter = () => void;
 
 function registerWaiter(
@@ -129,9 +86,6 @@ function settleAllWaiters(waiters: Map<string, SettleWaiter[]>): void {
   }
 }
 
-// Ожидающие запросы привязаны к состоянию сеанса: после входа/выхода
-// прежние не показываются (устаревание вычисляется при рендере, без
-// синхронного setState в эффекте).
 interface PendingState {
   authorized: boolean | null;
   ids: string[];
@@ -148,45 +102,30 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
   const [pendingState, setPendingState] = useState<PendingState>(INITIAL_PENDING_STATE);
   const [error, setError] = useState<string | null>(null);
 
-  // useOptimistic поверх подтверждённой базы (база - первый аргумент):
-  // пока переход активен, показываются намерения; завершение перехода
-  // возвращает базу, и потребители читают подтверждённое состояние из Redux.
   const [optimisticState, applyOptimisticIntent] = useOptimistic(
     EMPTY_OPTIMISTIC_STATE,
     optimisticFavoritesReducer,
   );
 
-  // Очередь живёт вне рендеров: желания, полёт, ожидания, ревизии.
   const desiredRef = useRef(new Map<string, boolean>());
   const inFlightRef = useRef(new Set<string>());
   const waitersRef = useRef(new Map<string, SettleWaiter[]>());
   const revisionRef = useRef(0);
-  // Состояние сеанса для цикла очереди: начатый цикл сверяется с ним
-  // после каждого ответа и останавливается, если сеанс сменился.
   const authorizedRef = useRef(isAuthorized);
 
   useEffect(() => {
     authorizedRef.current = isAuthorized;
 
-    // Желания и ожидания прошлой сессии недействительны: подтверждённое
-    // состояние перезагрузится каталогом и избранным, а зависшие переходы
-    // закрываются - их оптимистичные намерения откатятся сами.
     desiredRef.current.clear();
     settleAllWaiters(waitersRef.current);
   }, [isAuthorized]);
 
-  // Показываются только ожидающие запросы ТЕКУЩЕГО сеанса.
   const isActiveSession = pendingState.authorized === isAuthorized;
   const activePendingIds = useMemo<readonly string[]>(
     () => (isActiveSession ? pendingState.ids : []),
     [isActiveSession, pendingState.ids],
   );
 
-  // Цикл очереди по одному id: крутится, пока подтверждённое состояние
-  // не совпадёт с последним желанием. Новое желание в полёте не отменяет
-  // запрос - оно будет обработано следующим витком. Завершение цикла
-  // (успех или сбой) отпускает все переходы, применившие намерения этого
-  // id: useOptimistic откатится к подтверждённой базе.
   const processQueue = useCallback(
     async (offerId: string, authorizedAtStart: boolean) => {
       inFlightRef.current.add(offerId);
@@ -203,31 +142,28 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
             break;
           }
 
-          const confirmed = selectFavoriteIds(store.getState()).includes(offerId);
+          const confirmed = selectConfirmedFavoriteIds(store.getState()).includes(offerId);
 
-          // Подтверждённое состояние догнало последнее намерение.
           if (desired === confirmed) {
             desiredRef.current.delete(offerId);
+            dispatch(clearFavoriteIntent(offerId));
             settleWaiters(waitersRef.current, offerId);
             break;
           }
 
           const result = await dispatch(toggleFavorite({offerId, status: desired}));
 
-          // Сеанс сменился (вход/выход в полёте): ответ не наш, очередь
-          // останавливается, ожидания уже отпущены эффектом сеанса.
           if (authorizedRef.current !== authorizedAtStart) {
+            dispatch(clearFavoriteIntent(offerId));
             return;
           }
 
           if (toggleFavorite.fulfilled.match(result)) {
-            // Подтверждение записано в Redux; виток перепроверит желание.
             continue;
           }
 
-          // Сбой: намерения отпускаются (откат произойдёт при завершении
-          // переходов), показывается сообщение.
           desiredRef.current.delete(offerId);
+          dispatch(clearFavoriteIntent(offerId));
           settleWaiters(waitersRef.current, offerId);
           setError(result.payload?.message ?? FAVORITE_TOGGLE_ERROR_MESSAGE);
           break;
@@ -249,7 +185,6 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
   const toggle = useCallback(
     (offerId: string, confirmedIsFavorite: boolean) => {
       if (!isAuthorized) {
-        // Гостя - на страницу входа, запрос на изменение не отправляется.
         void navigate('/login');
         return;
       }
@@ -258,10 +193,9 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
       const next = !current;
 
       desiredRef.current.set(offerId, next);
+      dispatch(setFavoriteIntent({offerId, isFavorite: next}));
       setError(null);
 
-      // Ожидание регистрируется до запуска очереди: цикл может завершить
-      // работу по желанию этого же перехода.
       const settled = new Promise<void>((resolve) => {
         registerWaiter(waitersRef.current, offerId, resolve);
       });
@@ -270,9 +204,6 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
         void processQueue(offerId, isAuthorized);
       }
 
-      // Оптимистичное обновление - внутри перехода: применение абсолютного
-      // намерения, затем ожидание его разрешения очередью. Завершение
-      // перехода возвращает useOptimistic к подтверждённой базе.
       revisionRef.current += 1;
       const revision = revisionRef.current;
 
@@ -281,7 +212,7 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
         await settled;
       });
     },
-    [isAuthorized, navigate, processQueue],
+    [isAuthorized, navigate, processQueue, dispatch, applyOptimisticIntent],
   );
 
   const clearError = useCallback(() => {
@@ -303,7 +234,6 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
     <OptimisticFavoritesContext value={value}>
       {children}
       {error !== null ? (
-        // Тост об ошибке (markup/states.html): страница продолжает работать.
         <div className="toast-region" aria-live="polite">
           <div className="toast toast--error" role="alert">
             <svg className="toast__icon" aria-hidden="true"><use href="#icon-alert" /></svg>
@@ -320,9 +250,7 @@ export function OptimisticFavoritesProvider({children}: {children: ReactNode}) {
 }
 
 export interface OptimisticFavoriteValue {
-  // Что показывать на кнопке прямо сейчас: намерение или подтверждённое.
   isFavorite: boolean;
-  // Летит ли запрос по этому предложению.
   isPending: boolean;
   toggle: () => void;
 }
@@ -331,22 +259,19 @@ export function useOptimisticFavorite(
   offerId: string,
   confirmedIsFavorite: boolean,
 ): OptimisticFavoriteValue {
-  // useContext (не use): контекст здесь опциональный, и значение null
-  // легитимно - «use» бросил бы исключение до проверки.
-  const context = useContext(OptimisticFavoritesContext);
+  const context = use(OptimisticFavoritesContext);
+  const isAuthorized = useAppSelector((state) => selectAuthInfo(state) !== null);
 
-  // Без провайдера (изоляционные тесты карточек) - деградация: показываем
-  // подтверждённое состояние, кнопка ничего не меняет.
   if (context === null) {
     return {
-      isFavorite: confirmedIsFavorite,
+      isFavorite: isAuthorized && confirmedIsFavorite,
       isPending: false,
       toggle: () => undefined,
     };
   }
 
   const intent: boolean | undefined = context.intents[offerId];
-  const isFavorite = intent ?? confirmedIsFavorite;
+  const isFavorite = isAuthorized ? intent ?? confirmedIsFavorite : false;
 
   return {
     isFavorite,
@@ -357,16 +282,12 @@ export function useOptimisticFavorite(
   };
 }
 
-// Счётчик для шапки: только подтверждённое число из Redux (M5: useOptimistic
-// отвечает только за иконку кнопки, счётчик не опережает сервер).
 export function useOptimisticFavoritesCount(confirmedIds: readonly string[]): number {
   return useMemo(() => confirmedIds.length, [confirmedIds]);
 }
 
-// Сообщение об ошибке переключения: тост показывает сам провайдер,
-// хук ниже даёт читать и закрывать его тестам и внешним слоям.
 export function useFavoriteToggleError(): {error: string | null; clearError: () => void} {
-  const context = useContext(OptimisticFavoritesContext);
+  const context = use(OptimisticFavoritesContext);
 
   return {
     error: context?.error ?? null,
