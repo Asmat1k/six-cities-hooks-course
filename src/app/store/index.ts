@@ -1,8 +1,5 @@
 import {appStore as createdAppStore} from './singleton';
 
-// Публичный API хранилища (FSD, слой app): синглтон для приложения и
-// тестов, фабрика и экспорт срезов для потребителей слоя app.
-
 export const appStore = createdAppStore;
 export {configureAppStore} from './store';
 export type {AppStore, AppDispatch, ConfigureAppStoreOptions} from './store';

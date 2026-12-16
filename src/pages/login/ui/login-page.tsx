@@ -6,24 +6,12 @@ import {useAppDispatch, useAppSelector} from '@/app/store/hooks';
 import {CITY_NAMES} from '@/shared/config/cities';
 import './login.css';
 
-// Вход по макету (markup/login.html), с этапа 7 - настоящий: отправка
-// идёт thunk-ом POST /login, токен сохраняется и попадает в заголовок
-// X-Token последующих запросов. Пароль проверяется по ТЗ (PROJECT.md,
-// раздел 5): минимум одна буква и одна цифра; email - просто непустое
-// поле (регистрации нет, подходят любые значения).
-//
-// Справа - кнопка со случайным городом из шести: клик выбирает этот город
-// в Redux и ведёт на главную уже с ним. Редирект авторизованного с /login
-// на главную выполняет guard в слое app, не сама страница.
-
-// Обложка кнопки города - статичная картинка из вёрстки (как в markup).
 const LOGIN_CITY_IMAGE = '/img/offers/15.jpg';
 
 function pickRandomCityName(): string {
   return CITY_NAMES[Math.floor(Math.random() * CITY_NAMES.length)] ?? CITY_NAMES[0];
 }
 
-// Буква - любая Unicode-буква (имя может быть и кириллицей), цифра - \d.
 export function isPasswordFormatValid(password: string): boolean {
   return /\p{L}/u.test(password) && /\d/u.test(password);
 }
@@ -33,7 +21,6 @@ export function LoginPage() {
   const navigate = useNavigate();
   const loginError = useAppSelector(selectLoginError);
 
-  // Название города на кнопке случайно при каждом открытии страницы.
   const randomCityName = useMemo(() => pickRandomCityName(), []);
 
   const [email, setEmail] = useState('');
@@ -43,8 +30,6 @@ export function LoginPage() {
   const isEmailValid = email.trim() !== '';
   const isFormValid = isEmailValid && isPasswordFormatValid(password);
 
-  // Асинхронная часть входа: состояние кнопки держит локальный флаг, итог
-  // (успех или сообщение об ошибке) приходит из Redux.
   async function submitLogin(): Promise<void> {
     setIsSubmitting(true);
 
@@ -53,8 +38,6 @@ export function LoginPage() {
     setIsSubmitting(false);
 
     if (login.fulfilled.match(result)) {
-      // Вошли: на главную без записи входа в историю (replace). navigate
-      // в React Router 8 возвращает промис - он не нужен, помечаем void.
       void navigate('/', {replace: true});
     }
   }
@@ -66,8 +49,6 @@ export function LoginPage() {
       return;
     }
 
-    // Обработчик события остаётся синхронным; промис входа помечен void
-    // осознанно - его результат обрабатывается внутри submitLogin.
     void submitLogin();
   }
 
@@ -128,8 +109,6 @@ export function LoginPage() {
             </form>
           </section>
 
-          {/* Кнопка случайного города: клик выбирает город в Redux и
-              ведёт на главную уже с ним. */}
           <Link
             className="login__city"
             to="/"

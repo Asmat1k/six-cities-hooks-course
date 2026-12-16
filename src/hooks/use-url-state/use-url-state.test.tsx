@@ -5,11 +5,6 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {useUrlState} from './use-url-state';
 import {parseSortValue} from '@/pages/main/model/sort-offers';
 
-// Тесты H4 на MemoryRouter: чтение из URL, запись в URL, значение по
-// умолчанию для отсутствующего/некорректного параметра (без перезаписи
-// адреса), replace против push (по navigationType) и сохранение
-// посторонних параметров при записи.
-
 const SORT_NAME = 'sort';
 const DEFAULT_SORT = 'popular';
 
@@ -93,7 +88,6 @@ describe('useUrlState', () => {
   });
 
   it('returns the default value for an incorrect value and keeps the url untouched', () => {
-    // ?sort=abc означает Popular - и адрес не перезаписывается.
     renderProbe('/?sort=abc');
 
     expect(screen.getByTestId('value').textContent).toBe('popular');
@@ -147,8 +141,6 @@ describe('useUrlState', () => {
   });
 });
 
-// Прямая проверка сигнатуры сеттера: undefined стирает параметр, replace
-// не создаёт новую запись истории.
 describe('useUrlState setter contract', () => {
   it('removes the parameter with replace semantics', () => {
     function Probe() {

@@ -5,10 +5,6 @@ import {extractApiErrorMessage} from '@/shared/api/api-errors';
 import type {AppStoreState} from './root-state';
 import {toggleFavorite} from './favorites-slice';
 
-// Каталог предложений (этап 7): список грузится с сервера GET /offers.
-// Статус - для спиннера и экрана ошибки на главной; сам список остаётся
-// в состоянии, чтобы повторная загрузка не мигала пустым списком.
-
 export type CatalogStatus = 'idle' | 'loading' | 'success' | 'error';
 
 export interface CatalogState {
@@ -51,8 +47,6 @@ const catalogSlice = createSlice({
       .addCase(fetchOffers.rejected, (state) => {
         state.status = 'error';
       })
-      // Ответ POST /favorite подтверждает новое состояние избранного (H9):
-      // каталог сразу показывает подтверждённый флаг, не дожидаясь перезагрузки.
       .addCase(toggleFavorite.fulfilled, (state, action) => {
         const target = state.offers.find((offer) => offer.id === action.payload.offerId);
 

@@ -12,11 +12,6 @@ import {
 } from './auth-slice';
 import {createTestStore} from './create-test-store';
 
-// Тесты сессии (этап 7): проверка при старте, вход, выход - с подменой
-// сервера axios-mock-adapter. Ключевые регрессии: 401 на GET /login
-// означает гостя (и стирает протухший токен), 400 на входе показывает
-// сообщение, выход чистит и Redux, и localStorage.
-
 afterEach(() => {
   window.localStorage.clear();
 });
@@ -76,7 +71,6 @@ describe('auth reducer and thunks', () => {
 
     const pending = store.dispatch(checkAuth(undefined));
 
-    // Адаптер видит запрос не в том же тике: дожидаемся его.
     await vi.waitFor(() => {
       expect(deferred.resolve).not.toBeNull();
     });

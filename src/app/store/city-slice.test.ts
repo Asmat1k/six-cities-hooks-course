@@ -1,10 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {changeCity, cityReducer, selectCityName, DEFAULT_CITY_NAME} from './city-slice';
 
-// Тесты среза выбранного города (этап 6; проверки переехали сюда при
-// разделении хранилища по предметным областям на этапе 9). Редьюсер -
-// чистая функция, проверяется напрямую.
-
 describe('city reducer', () => {
   it('starts with Paris (ТЗ, раздел 3.1)', () => {
     const state = cityReducer(undefined, {type: 'city/unknown'});

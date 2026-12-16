@@ -1,11 +1,5 @@
 import type {OfferPreview} from '@/entities/offer';
 
-// Модель сортировки главной (этап 6). Значения живут в адресе страницы
-// (H4): `/?sort=price-asc&q=house`. Допустимых значений четыре; всё
-// остальное (`?sort=abc`, отсутствие параметра) - Popular, без ошибки и
-// без перезаписи адреса. Функция сортировки не мутирует вход: список
-// копируется, Popular сохраняет порядок «как пришло».
-
 export const SORT_VALUES = ['popular', 'price-asc', 'price-desc', 'top-rated'] as const;
 export type SortValue = (typeof SORT_VALUES)[number];
 
@@ -29,7 +23,6 @@ export function parseSortValue(raw: string | null): SortValue {
     }
   }
 
-  // Некорректное значение - сортировка по умолчанию, без ошибки.
   return DEFAULT_SORT_VALUE;
 }
 
@@ -62,8 +55,6 @@ export function sortOffers(offers: readonly OfferPreview[], sortValue: SortValue
       break;
     }
     case 'popular': {
-      // Порядок «как пришло»: мок-выборка уже отсортирована популярностью,
-      // сервер на этапе 7 отдаёт свой порядок - его и сохраняем.
       break;
     }
   }

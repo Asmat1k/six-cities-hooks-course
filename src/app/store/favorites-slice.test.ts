@@ -11,12 +11,6 @@ import {
 } from './favorites-slice';
 import {createTestStore} from './create-test-store';
 
-// Тесты избранного (этап 8): GET /favorite наполняет список и
-// подтверждённое множество id, POST /favorite подтверждает переключение,
-// каталог пересобирает множество по своей загрузке (флаги сеанса).
-// Подтверждённое состояние - база, поверх которой работает оптимистичный
-// слой H9; регрессии отката и быстрых кликов покрыты тестами самого хука.
-
 function makeOffer(id: string, cityName: string, isFavorite = true): OfferPreview {
   return {
     id,
@@ -76,8 +70,6 @@ describe('favorites reducer', () => {
 
     await store.dispatch(fetchOffers(undefined));
 
-    // Гостю сервер отдаёт все флаги ложными; размеченный каталог -
-    // источник подтверждённого множества для счётчика в шапке.
     expect(selectFavoriteIds(store.getState())).toEqual(['1']);
   });
 
@@ -115,11 +107,6 @@ describe('favorites reducer', () => {
     expect(selectFavoriteIds(store.getState())).toEqual(['1']);
   });
 
-  // H9 идемпотентность (docs/TASKS.md:262): переключение - это всегда
-  // POST /favorite/{id}/{1|0} (docs/PROJECT.md:217). Ответ 409 на добавление
-  // уже добавленного и 404 на удаление уже удалённого означают, что желаемое
-  // состояние достигнуто - это не ошибка, отката иконки нет. 404 на
-  // добавление и 5xx - настоящие ошибки.
   it('confirms an add the server already had: 409 is not an error', async () => {
     const {store, mock} = createTestStore();
 

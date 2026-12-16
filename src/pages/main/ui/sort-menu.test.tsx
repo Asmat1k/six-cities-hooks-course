@@ -3,10 +3,6 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {SortMenu} from './sort-menu';
 import type {SortValue} from '../model/sort-offers';
 
-// Тесты меню сортировки (H3): открытие/закрытие, клик снаружи, Escape,
-// стрелки и Enter, отписка после закрытия и размонтирования, а также то,
-// что новый handler на каждом рендере не пересоздаёт подписки document.
-
 function renderSortMenu(value: SortValue = 'popular', onChange = vi.fn()) {
   return render(<SortMenu value={value} onChange={onChange} />);
 }
@@ -132,7 +128,6 @@ describe('SortMenu', () => {
     expect(keydownCount()).toBe(0);
 
     fireEvent.click(screen.getByRole('button', {name: /Sort by/}));
-    // Стрелки, Enter, Escape - по одной подписке на клавишу.
     expect(keydownCount()).toBe(4);
 
     fireEvent.keyDown(document, {key: 'Escape'});

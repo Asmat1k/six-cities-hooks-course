@@ -8,19 +8,6 @@ import {selectOfferStatus} from '@/app/store';
 import {createTestStore, type TestStore} from '@/app/store/create-test-store';
 import {OFFER_RETRY_LIMIT} from '@/shared/config/variant';
 
-// Тесты H2 (TASKS.md, этап 7): гонки запросов при быстрой смене id,
-// отмена при размонтировании, отмена - не ошибка, 404 -> not-found,
-// автоповтор ровно OFFER_RETRY_LIMIT раз (вариант 3: 3), затем только
-// вручную. Сервер подменяется axios-mock-adapter на собственном
-// экземпляре axios тестового хранилища.
-//
-// H11 (этап 9): бюджет автоповторов принадлежит id и обнуляется при его
-// смене; офлайн приостанавливает запланированный повтор; возврат сети
-// запускает ровно один повторный цикл АКТУАЛЬНОГО предложения - без
-// второго параллельного таймера, без повтора 404 и без запросов к
-// покинутому id. Статус сети переключается свойством navigator.onLine и
-// настоящими событиями online/offline окна.
-
 function makeOffer(id: string): Offer {
   return {
     id,
@@ -95,8 +82,6 @@ function respondOffer(mock: TestStore['mock'], id: string, offer: Offer, delayMs
   );
 }
 
-// Переключение статуса сети: свойство navigator.onLine и настоящее
-// событие online/offline (его слушает useOnlineStatus).
 function setOnline(nextOnline: boolean): void {
   Object.defineProperty(window.navigator, 'onLine', {
     value: nextOnline,
@@ -147,8 +132,6 @@ describe('useOfferLoader', () => {
   });
 
   it('never shows a stale offer: the late first answer loses to the second id', async () => {
-    // Гонка из README («Как увидеть гонку запросов»): первый id отвечает
-    // медленно, пользователь уже открыл второй.
     const loader = renderOfferLoader('slow');
     const slowOffer = makeOffer('slow');
     const fastOffer = makeOffer('fast');
@@ -160,7 +143,6 @@ describe('useOfferLoader', () => {
     loader.testStore.mock.onGet('/offers/fast/nearby').reply(200, NEARBY);
     loader.testStore.mock.onGet('/comments/fast').reply(200, []);
 
-    // Пользователь переключается на второй id до ответа первого.
     act(() => {
       loader.rerenderWithId('fast');
     });
@@ -174,7 +156,6 @@ describe('useOfferLoader', () => {
     expect(value.status).toBe('success');
     expect(value.offer?.id).toBe('fast');
 
-    // Поздний ответ первого id не должен ничего перезаписать.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
@@ -186,8 +167,6 @@ describe('useOfferLoader', () => {
   it('cancels the in-flight requests on unmount without turning into an error', async () => {
     const loader = renderOfferLoader('1');
 
-    // Объект-держатель: TS не сужает тип свойства после объявления,
-    // поэтому вызов через свойство не требует as-приведения.
     const deferred: {reject: null | ((error: Error) => void)} = {reject: null};
     loader.testStore.mock.onGet('/offers/1').reply(
       () =>
@@ -198,15 +177,12 @@ describe('useOfferLoader', () => {
     loader.testStore.mock.onGet('/offers/1/nearby').reply(200, NEARBY);
     loader.testStore.mock.onGet('/comments/1').reply(200, []);
 
-    // Запрос улетел, ответа ещё нет.
     await vi.waitFor(() => {
       expect(deferred.reject).not.toBeNull();
     });
 
     loader.unmount();
 
-    // «Сеть» отвечает ошибкой уже после ухода со страницы: отмена должна
-    // проглотить её - хук не обязан (и не может) показать ошибку.
     deferred.reject?.(new Error('canceled'));
     await act(async () => {
       await vi.advanceTimersByTimeAsync(10);
@@ -238,14 +214,11 @@ describe('useOfferLoader', () => {
     loader.testStore.mock.onGet('/offers/1/nearby').networkError();
     loader.testStore.mock.onGet('/comments/1').networkError();
 
-    // Первая попытка + OFFER_RETRY_LIMIT автоповторов с паузой.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
 
     for (let attempt = 1; attempt <= OFFER_RETRY_LIMIT; attempt += 1) {
-      // Запрос с паузой: попытка attempt уже ушла, ждём её провала и
-      // планирования следующей.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS + 10);
       });
@@ -254,18 +227,15 @@ describe('useOfferLoader', () => {
     const offerRequests = () =>
       loader.testStore.mock.history.get.filter((entry) => entry.url?.endsWith('/offers/1'));
 
-    // 1 попытка + 3 автоповтора (вариант 3), дальше - только руками.
     expect(offerRequests()).toHaveLength(1 + OFFER_RETRY_LIMIT);
     expect(loader.getResult().status).toBe('error');
     expect(loader.getResult().error).not.toBeNull();
 
-    // Ещё немного времени: новых запросов нет.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS * 3);
     });
     expect(offerRequests()).toHaveLength(1 + OFFER_RETRY_LIMIT);
 
-    // Ручной повтор: новый цикл с запасом автоповторов. Сеть ожила.
     loader.testStore.mock.reset();
     loader.testStore.mock.onGet('/offers/1').reply(200, makeOffer('1'));
     loader.testStore.mock.onGet('/offers/1/nearby').reply(200, NEARBY);
@@ -286,10 +256,6 @@ describe('useOfferLoader', () => {
   it('auto-retries a 5xx server response up to OFFER_RETRY_LIMIT (H2, TASKS.md:234)', async () => {
     const loader = renderOfferLoader('1');
 
-    // 503 - сервер недоступен. По H2 это случай автоповтора (в отличие от
-    // 4xx). На исходном коде offer-slice помечает такой отказ как
-    // не-повторяемый (только isNetworkError), поэтому автоповтора нет и
-    // запросов остаётся 1 вместо 1 + OFFER_RETRY_LIMIT -> тест красный.
     loader.testStore.mock.onGet('/offers/1').reply(503);
     loader.testStore.mock.onGet('/offers/1/nearby').reply(200, NEARBY);
     loader.testStore.mock.onGet('/comments/1').reply(200, []);
@@ -307,13 +273,10 @@ describe('useOfferLoader', () => {
     const offerRequests = () =>
       loader.testStore.mock.history.get.filter((entry) => entry.url?.endsWith('/offers/1'));
 
-    // Ещё одна пауза за лимитом: автоповтор обязан остановиться на retries,
-    // новых запросов нет (иначе бесконечный повтор тоже показал бы 3).
     await act(async () => {
       await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS + 10);
     });
 
-    // Начальный запрос + максимум `retries` автоповторов, затем - только вручную.
     expect(offerRequests()).toHaveLength(1 + OFFER_RETRY_LIMIT);
     expect(loader.getResult().status).toBe('error');
   });
@@ -321,7 +284,6 @@ describe('useOfferLoader', () => {
   it('auto-retries a request timeout up to OFFER_RETRY_LIMIT (H2, TASKS.md:234)', async () => {
     const loader = renderOfferLoader('1');
 
-    // Таймаут (нет ответа) - случай автоповтора, как сетевой сбой.
     loader.testStore.mock.onGet('/offers/1').timeout();
     loader.testStore.mock.onGet('/offers/1/nearby').timeout();
     loader.testStore.mock.onGet('/comments/1').timeout();
@@ -339,12 +301,10 @@ describe('useOfferLoader', () => {
     const offerRequests = () =>
       loader.testStore.mock.history.get.filter((entry) => entry.url?.endsWith('/offers/1'));
 
-    // Ещё одна пауза за лимитом: повторы обязаны остановиться на retries.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS + 10);
     });
 
-    // Ровно 1 начальный + `retries` автоповторов (при OFFER_RETRY_LIMIT=2 - 3).
     expect(offerRequests()).toHaveLength(1 + OFFER_RETRY_LIMIT);
     expect(loader.getResult().status).toBe('error');
   });
@@ -352,7 +312,6 @@ describe('useOfferLoader', () => {
   it('does not auto-retry a server answer that is not 404', async () => {
     const loader = renderOfferLoader('1');
 
-    // 403 - ответ сервера, а не обрыв сети и не 5xx: автоповтора не будет.
     loader.testStore.mock.onGet('/offers/1').reply(403);
     loader.testStore.mock.onGet('/offers/1/nearby').reply(200, NEARBY);
     loader.testStore.mock.onGet('/comments/1').reply(200, []);
@@ -369,8 +328,6 @@ describe('useOfferLoader', () => {
   });
 
   it('resets the auto-retry budget for a new id after exhausting it', async () => {
-    // Первый id сжёг весь бюджет автоповторов (1 + 3 попытки). Смена id
-    // начинает НОВЫЙ цикл с чистым листом: у второго id свой запас.
     const loader = renderOfferLoader('1');
 
     loader.testStore.mock.onGet('/offers/1').networkError();
@@ -384,7 +341,6 @@ describe('useOfferLoader', () => {
     expect(countOfferRequests(loader, '1')).toBe(1 + OFFER_RETRY_LIMIT);
     expect(loader.getResult().status).toBe('error');
 
-    // resetHandlers, а не reset: история запросов нужна для подсчёта.
     loader.testStore.mock.resetHandlers();
     loader.testStore.mock.onGet('/offers/2').networkError();
     loader.testStore.mock.onGet('/offers/2/nearby').networkError();
@@ -394,7 +350,6 @@ describe('useOfferLoader', () => {
       loader.rerenderWithId('2');
     });
 
-    // Второй id сетевым сбоям отвечает тем же бюджетом: снова 1 + 3.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS * (OFFER_RETRY_LIMIT + 2));
     });
@@ -403,8 +358,6 @@ describe('useOfferLoader', () => {
   });
 
   it('pauses retries while offline and resumes the current id once online', async () => {
-    // Сеть пропала ДО запроса: сбой произошёл уже без сети. Попытки не
-    // «жгутся» вслепую - хук ждёт возврата сети.
     const loader = renderOfferLoader('1');
 
     setOnline(false);
@@ -417,13 +370,9 @@ describe('useOfferLoader', () => {
       await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS * (OFFER_RETRY_LIMIT + 3));
     });
 
-    // Одна попытка, автоповторов не было вовсе - офлайн-пауза.
     expect(countOfferRequests(loader, '1')).toBe(1);
     expect(loader.getResult().status).toBe('error');
 
-    // Сеть вернулась: ровно один повторный цикл - без параллельного
-    // таймера и без «жжения» оставшегося бюджета. resetHandlers, а не
-    // reset: история запросов нужна для подсчёта.
     loader.testStore.mock.resetHandlers();
     respondOffer(loader.testStore.mock, '1', makeOffer('1'));
     loader.testStore.mock.onGet('/offers/1/nearby').reply(200, NEARBY);
@@ -441,8 +390,6 @@ describe('useOfferLoader', () => {
   });
 
   it('freezes a scheduled retry timer when the network drops mid-pause', async () => {
-    // Сбой произошёл при живой сети: таймер автоповтора уже запланирован.
-    // Офлайн замораживает его, попытка не сгорает.
     const loader = renderOfferLoader('1');
 
     loader.testStore.mock.onGet('/offers/1').networkError();
@@ -453,17 +400,14 @@ describe('useOfferLoader', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
 
-    // Сеть уходит до истечения паузы.
     setOnline(false);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS * (OFFER_RETRY_LIMIT + 3));
     });
 
-    // Таймер снят: слепых попыток не было.
     expect(countOfferRequests(loader, '1')).toBe(1);
 
-    // Возврат сети: ровно один повтор - и на этот раз успешный.
     loader.testStore.mock.resetHandlers();
     respondOffer(loader.testStore.mock, '1', makeOffer('1'));
     loader.testStore.mock.onGet('/offers/1/nearby').reply(200, NEARBY);
@@ -480,7 +424,6 @@ describe('useOfferLoader', () => {
   });
 
   it('does not resume a 404 or a cancelled request when the network returns', async () => {
-    // 404 - не сетевой сбой: ожидания сети он не оставляет.
     const loader = renderOfferLoader('missing');
 
     setOnline(false);
@@ -501,15 +444,11 @@ describe('useOfferLoader', () => {
       await vi.advanceTimersByTimeAsync(OFFER_RETRY_PAUSE_MS * 3);
     });
 
-    // Ни одного дополнительного запроса после возврата сети.
     expect(countOfferRequests(loader, 'missing')).toBe(1);
     expect(loader.getResult().status).toBe('not-found');
   });
 
   it('does not send requests for an abandoned id when the network returns', async () => {
-    // Сетевой сбой первого id случился без сети; пользователь ушёл на
-    // второй id ещё до возврата сети. Возобновить можно только АКТУАЛЬНОЕ
-    // предложение - покинутое не запрашивается.
     const loader = renderOfferLoader('1');
 
     setOnline(false);
@@ -522,8 +461,6 @@ describe('useOfferLoader', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
 
-    // Смена id до возврата сети: новый цикл отменяет ожидание первого.
-    // Второй id тоже сболит по сети - офлайн держит.
     loader.testStore.mock.onGet('/offers/2').networkError();
     loader.testStore.mock.onGet('/offers/2/nearby').networkError();
     loader.testStore.mock.onGet('/comments/2').networkError();
@@ -536,10 +473,8 @@ describe('useOfferLoader', () => {
       await vi.advanceTimersByTimeAsync(10);
     });
 
-    // Офлайн ещё держит: оба цикла упали, второй ждёт сети.
     expect(loader.getResult().status).toBe('error');
 
-    // Сеть вернулась: сеть оживает только для актуального id.
     loader.testStore.mock.resetHandlers();
     respondOffer(loader.testStore.mock, '2', makeOffer('2'));
     loader.testStore.mock.onGet('/offers/2/nearby').reply(200, NEARBY);

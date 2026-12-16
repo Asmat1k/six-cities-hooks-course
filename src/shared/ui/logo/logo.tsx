@@ -1,6 +1,5 @@
 import {Link} from 'react-router';
 
-// Логотип из вёрстки: ссылка на главную, в шапке и в подвале.
 export function Logo() {
   return (
     <Link className="logo" to="/" aria-label="Шесть городов - на главную">

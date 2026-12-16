@@ -1,10 +1,5 @@
 import {createSlice, type PayloadAction} from '@reduxjs/toolkit';
 
-// Выбранный город (этап 6, срез «город» этапа 9). Источник правды для
-// главной - Redux; сортировка и поиск живут в адресе строки (H4) и
-// сюда не дублируются.
-
-// Город по умолчанию из ТЗ (PROJECT.md, раздел 3.1): Paris.
 export const DEFAULT_CITY_NAME = 'Paris';
 
 export interface CityState {

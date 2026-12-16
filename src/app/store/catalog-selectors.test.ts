@@ -7,12 +7,6 @@ import {resetOfferPage} from './offer-slice';
 import {selectOffersByCity} from './catalog-selectors';
 import {createTestStore, type TestStore} from './create-test-store';
 
-// Тесты селекторов каталога (этап 9, Д18): createSelector для производных
-// данных. Ключевая регрессия - стабильность ссылок: несвязанные действия
-// (статусы страницы предложения, повторная загрузка того же каталога,
-// смена города без смены данных) не пересоздают выдачу, поэтому карта и
-// список не перерисовываются зря.
-
 function makeOffer(id: string, cityName: string): OfferPreview {
   return {
     id,
@@ -57,8 +51,6 @@ describe('selectOffersByCity', () => {
 
     const before = selectOffersByCity(testStore.store.getState(), 'Paris');
 
-    // Несвязанные действия: сброс страницы предложения и смена города
-    // (данные каталога не менялись).
     testStore.store.dispatch(resetOfferPage());
     testStore.store.dispatch(changeCity('Amsterdam'));
 
@@ -73,8 +65,6 @@ describe('selectOffersByCity', () => {
 
     const before = selectOffersByCity(testStore.store.getState(), 'Paris');
 
-    // Повторная загрузка с тем же содержимым: сервер отдал новые объекты,
-    // но список в состоянии заменяется целиком - селектор пересчитывается.
     await loadOffers(testStore, ALL_OFFERS);
 
     const after = selectOffersByCity(testStore.store.getState(), 'Paris');
@@ -97,8 +87,6 @@ describe('selectOffersByCity', () => {
   });
 });
 
-// selectOffers остаётся простым селектором состояния: стабилен, пока
-// не сменился сам список.
 describe('selectOffers', () => {
   it('exposes the whole catalog as is', async () => {
     const testStore = createTestStore();

@@ -5,11 +5,6 @@ import {ReviewForm} from './review-form';
 import type {UseReviewFormResult} from '@/hooks/use-review-form/use-review-form';
 import {createTestStore} from '@/app/store/create-test-store';
 
-// Презентационный тест ошибки формы отзыва. Хук подменён целиком: через UI
-// падающую отправку не подсунуть (это делает хук-тест use-review-form),
-// здесь проверяется только ветка отрисовки status === 'error'.
-// Форме нужен стор - она диспатчит thunk отправки (этап 7).
-
 const failedState: UseReviewFormResult = {
   rating: 4,
   text: 'A quiet cozy place with everything we needed for the weekend.',

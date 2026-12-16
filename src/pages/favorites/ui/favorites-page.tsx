@@ -3,11 +3,6 @@ import type {OfferPreview} from '@/entities/offer';
 import {FavoritesList} from './favorites-list';
 import './favorites.css';
 
-// Избранное `/favorites` (этап 8): данные всегда с сервера - их грузит и
-// фильтрует по подтверждённому множеству маршрут (слой app). Пустое
-// состояние - по вёрстке markup/favorites-empty.html: «Nothing yet saved»
-// и кнопка на главную.
-
 interface FavoritesPageProps {
   offers: OfferPreview[];
 }

@@ -10,23 +10,13 @@ import {
 import type {AppStoreState} from './root-state';
 import {toggleFavorite} from './favorites-slice';
 
-// Данные страницы предложения (этап 7, H2): само предложение, соседи и
-// отзывы - три отдельных запроса к серверу. Отмена (смена id, уход со
-// страницы) приходит через AbortController thunk-а: promise.abort()
-// зажигает signal, axios отменяет запрос, а редьюсер игнорирует такую
-// реакцию - отмена не ошибка.
-
 export type OfferLoadStatus = 'idle' | 'loading' | 'success' | 'error' | 'not-found';
 export type SectionLoadStatus = 'idle' | 'loading' | 'success' | 'error';
 
 export interface OfferPageState {
   offerStatus: OfferLoadStatus;
-  // ID предложения, чьи запросы сейчас актуальны (M8): общий срез не должен
-  // принимать ответы прошлого маршрута после reset/нового pending.
   activeOfferId: string | null;
   offer: Offer | null;
-  // Сообщение последнего НЕотменённого сбоя основного запроса - для
-  // экрана ошибки с кнопкой «Повторить».
   offerError: string | null;
   nearbyStatus: SectionLoadStatus;
   nearby: OfferPreview[];
@@ -48,16 +38,11 @@ const initialState: OfferPageState = {
 export interface OfferRejection {
   kind: 'error' | 'not-found';
   message: string;
-  // Сетевой сбой (ответа не было): такой отказ имеет смысл повторять
-  // автоматически (H2); 404 и ответы сервера - не повторяем.
   retriable: boolean;
 }
 
 export const OFFER_NOT_FOUND_MESSAGE = 'We could not find this offer.';
 
-// Отменённый thunk: RTK помечает прерывание по-разному в зависимости от
-// момента (до старта - condition, во время полёта - сериализованная
-// ошибка отмены). Ни один из вариантов не является ошибкой для страницы.
 function isAbortedRejection(action: UnknownAction): boolean {
   const rejection = action as {
     meta?: {aborted?: boolean; condition?: boolean};
@@ -89,7 +74,6 @@ export const fetchOffer = createAsyncThunk<
 
     return data;
   } catch (error) {
-    // Отмена пробрасывается как есть: редьюсер отличит её по метке.
     if (isCanceledError(error)) {
       throw error;
     }
@@ -174,8 +158,6 @@ const offerSlice = createSlice({
   name: 'offer',
   initialState,
   reducers: {
-    // Смена id предложения: всё, что относится к старому id, уходит -
-    // устаревшие данные не должны показаться ни на миг (H2).
     resetOfferPage(state) {
       state.offerStatus = 'idle';
       state.activeOfferId = null;
@@ -262,10 +244,6 @@ const offerSlice = createSlice({
 
         state.reviewsStatus = 'error';
       })
-      // Новый отзыв - сверху списка: сервер отдаёт отзывы новыми первыми,
-      // поэтому вставка в голову сохраняет порядок без пересортировки.
-      // Ответ отзыва прошлого предложения после перехода не попадает в
-      // список текущего (M8: общий срез и гонка перехода).
       .addCase(postReview.fulfilled, (state, action) => {
         if (state.activeOfferId !== null && state.activeOfferId !== action.meta.arg.offerId) {
           return;
@@ -273,8 +251,6 @@ const offerSlice = createSlice({
 
         state.reviews = [action.payload, ...state.reviews];
       })
-      // Подтверждённое переключение избранного касается и полного
-      // предложения, если оно открыто сейчас.
       .addCase(toggleFavorite.fulfilled, (state, action) => {
         if (state.offer !== null && state.offer.id === action.payload.offerId) {
           state.offer.isFavorite = action.payload.isFavorite;

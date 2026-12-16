@@ -9,16 +9,6 @@ import {useOptimisticFavorite} from '@/hooks/use-optimistic-favorite/use-optimis
 import {capitalize, formatReviewDate, pluralize} from '../lib/format';
 import {ReviewForm} from './review-form';
 
-// Страница предложения по макету (markup/offer.html): галерея (до 6 фото),
-// цена, детали, хозяин, отзывы (не больше 10, новые сверху - порядок даёт
-// источник данных), форма отзыва для авторизованного (H8), карта с тремя
-// соседями и текущим предложением и карточки соседей. Наведение на карточки
-// здесь цвет маркера не меняет - по ТЗ подсветка только на главной.
-//
-// С этапа 7 соседи и отзывы - отдельные запросы: пока едут, секции
-// показывают спиннер, при сбое - сообщение с «Try again» (общий повтор
-// страницы, как у основного запроса H2).
-
 const GALLERY_MAX_IMAGES = 6;
 const REVIEWS_MAX_COUNT = 10;
 
@@ -48,7 +38,6 @@ export function OfferDetails({
   const descriptionParagraphs = offer.description.split('\n\n');
   const hostClassName = offer.host.isPro ? 'host host--pro' : 'host';
 
-  // Карта «неподалёку»: три соседних предложения синим и текущее - оранжевым.
   const nearbyMapPoints: readonly YandexMapPoint[] = [
     ...nearbyOffers.map((nearbyOffer) => ({
       id: nearbyOffer.id,
@@ -57,7 +46,6 @@ export function OfferDetails({
     {id: offer.id, location: offer.location},
   ];
 
-  // Этап 8: закладка предложения - оптимистичный слой H9, как у карточек.
   const favorite = useOptimisticFavorite(offer.id, offer.isFavorite);
   const bookmarkClassName = favorite.isFavorite
     ? 'bookmark offer-summary__bookmark bookmark--active'
@@ -109,8 +97,6 @@ export function OfferDetails({
             <p className="offer-summary__price">
               <b>€{offer.price}</b> / night
             </p>
-            {/* Закладка - оптимистичный слой H9 (этап 8): мгновенное
-                переключение с откатом при ошибке. */}
             <button
               className={bookmarkClassName}
               type="button"
@@ -204,8 +190,6 @@ export function OfferDetails({
               ))}
             </ul>
             {isAuthorized ? (
-              // Ключ обязателен: при переходе к другому предложению форма
-              // монтируется заново и перечитывает чужой черновик (H6/H8).
               <ReviewForm key={offer.id} offerId={offer.id} />
             ) : (
               <p className="reviews__login">

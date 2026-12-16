@@ -1,7 +1,3 @@
-// Спрайт SVG-символов из вёрстки (docs/markup). Рендерится один раз в layout
-// приложения; компоненты ссылаются на символы через <use href="#icon-...">.
-// Перенесены только используемые на страницах иконки.
-
 export function Icons() {
   return (
     <svg width="0" height="0" className="visually-hidden" aria-hidden="true">

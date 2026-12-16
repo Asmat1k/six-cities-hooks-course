@@ -5,11 +5,6 @@ import {
   type YandexMapPoint,
 } from '@/hooks/use-yandex-map/use-yandex-map';
 
-// Карта города (этап 5): одна и та же на главной (все предложения города,
-// активная карточка подсвечивает маркер) и на странице предложения (три
-// соседних и текущее). Типы пропсов - структурные, без привязки к сущностям
-// FSD: OfferPreview подходит автоматически.
-
 interface CityMapProps {
   city: YandexMapCity;
   points: readonly YandexMapPoint[];

@@ -27,22 +27,6 @@ import {getFavoriteOffers, getNearbyOffers, getOfferById, getOffers} from '@/moc
 import {getReviewsByOfferId} from '@/mocks/reviews';
 import {saveToken, TOKEN_STORAGE_KEY} from '@/shared/api/token';
 
-// Тесты маршрутов на рабочей таблице из routes.tsx (этапы 3-7): настоящий
-// каркас, настоящие guard-ы и настоящее хранилище; сервер подменяется
-// axios-mock-adapter на том же экземпляре axios, которым пользуется
-// приложение. Данные ответов - тестовые моки из src/mocks (ТЗ: моки
-// сохраняются для тестов). Асинхронность честная: главная ждёт GET /offers,
-// страница предложения - трёх запросов H2, избранное - GET /favorite.
-//
-// Режимы:
-//   - гость (по умолчанию): `/`, `/login`, `/offer/:id`, 404,
-//     `/favorites` -> редирект на `/login` без рендера защищённого экрана;
-//   - авторизованный (токен + GET /login 200): `/favorites` открыт,
-//     `/login` -> редирект на `/`, форма отзыва на странице предложения.
-//
-// Хранилище - синглтон, состояние течёт между тестами файла: каждый тест
-// начинает со сброса города, сеанса и страницы предложения.
-
 let mock: MockAdapter;
 
 interface RenderRouteResult {
@@ -56,7 +40,6 @@ function renderRoute(path: string): RenderRouteResult {
   return {router};
 }
 
-// Стандартные ответы «сервера» на все запросы страницы предложения.
 function mockOfferApi(offerId: string): void {
   const offer = getOfferById(offerId);
 
@@ -70,12 +53,8 @@ function mockOfferApi(offerId: string): void {
 beforeEach(async () => {
   mock = new MockAdapter(api);
   window.localStorage.clear();
-  // Выход из возможного прошлого сеанса: ждём его окончания, чтобы
-  // удаление токена не прилетело посреди следующего сценария.
   mock.onDelete('/logout').reply(204);
 
-  // Синглтон между тестами: начинаем каждый сценарий с чистого города,
-  // гостя, пустого каталога и пустой страницы предложения.
   await appStore.dispatch(logout(undefined));
   appStore.dispatch(changeCity(DEFAULT_CITY_NAME));
   appStore.dispatch(resetOfferPage());
@@ -186,8 +165,6 @@ describe('routes: guest mode', () => {
   });
 
   it('renders 404 for a case-mismatched address like /LOGIN', async () => {
-    // Маршруты объявлены caseSensitive: набранный с другим регистром адрес
-    // не совпадает с `/login` и, как прочие неизвестные, попадает на 404.
     const {router} = renderRoute('/LOGIN');
 
     expect(await screen.findByRole('heading', {name: /404\s*Not Found/i})).toBeInTheDocument();
@@ -199,8 +176,6 @@ describe('routes: guest mode', () => {
     mock.onGet('/offers').reply(200, getOffers());
     const {router} = renderRoute('/favorites');
 
-    // Редирект подменяет экран с переходной задержкой в одну задачу
-    // (см. useAnimatedOutlet): промываем её перед проверками DOM.
     await act(async () => {
       await new Promise((resolve) => {
         setTimeout(resolve, 10);
@@ -209,7 +184,6 @@ describe('routes: guest mode', () => {
 
     expect(router.state.location.pathname).toBe('/login');
     expect(await screen.findByRole('heading', {name: 'Sign in'})).toBeInTheDocument();
-    // Защищённый экран не появился ни до, ни после редиректа.
     expect(screen.queryByText('Saved listing')).not.toBeInTheDocument();
     expect(screen.queryAllByRole('article')).toHaveLength(0);
   });
@@ -220,7 +194,6 @@ describe('routes: guest mode', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Server is unavailable');
 
-    // Сеть ожила: повтор загружает каталог.
     mock.onGet('/offers').reply(200, getOffers());
 
     await userEvent.click(screen.getByRole('button', {name: 'Try again'}));
@@ -229,7 +202,6 @@ describe('routes: guest mode', () => {
   });
 
   it('shows the empty city state instead of the map when Paris has no offers', async () => {
-    // Сервер отвечает без парижских предложений (этап 8, main-empty).
     mock.onGet('/offers').reply(200, getOffers().filter((offer) => offer.city.name !== 'Paris'));
     renderRoute('/');
 
@@ -237,7 +209,6 @@ describe('routes: guest mode', () => {
     expect(
       screen.getByText('We could not find any property available at the moment in Paris'),
     ).toBeInTheDocument();
-    // Вместо карты - статичная заглушка из вёрстки.
     expect(document.querySelector('.map-placeholder')).toBeInTheDocument();
     expect(document.querySelector('.map')).not.toBeInTheDocument();
   });
@@ -264,7 +235,6 @@ describe('routes: signed-in mode (token + GET /login 200)', () => {
   it('redirects the signed-in user from /login to the main page', async () => {
     const {router} = renderRoute('/login');
 
-    // Экран после редиректа рисуется задачей анимации.
     await act(async () => {
       await new Promise((resolve) => {
         setTimeout(resolve, 10);
@@ -316,33 +286,24 @@ describe('routes: signed-in mode (token + GET /login 200)', () => {
     const favorites = getFavoriteOffers();
 
     mock.onGet('/favorite').reply(200, favorites);
-    // Ответ удаления - семантически честный: isFavorite false.
     mock.onPost('/favorite/2/0').reply(200, {...favorites[0], isFavorite: false});
     renderRoute('/favorites');
 
     expect(await screen.findByRole('heading', {level: 1, name: 'Saved listing'})).toBeInTheDocument();
     expect(screen.getByLabelText('В избранном: 2')).toBeInTheDocument();
 
-    // Убираем первое избранное (карточка «Wood and stone place», id 2).
     await userEvent.click(screen.getAllByRole('button', {name: 'Remove from favorites'})[0]);
 
-    // Счётчик в шапке изменился мгновенно, карточка исчезла.
     expect(await screen.findByLabelText('В избранном: 1')).toBeInTheDocument();
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.queryByRole('link', {name: 'Wood and stone place'})).not.toBeInTheDocument();
 
-    // Сервер получил ровно один запрос удаления.
     const favoritePosts = mock.history.post.filter((entry) => entry.url?.includes('/favorite/'));
 
     expect(favoritePosts).toHaveLength(1);
     expect(favoritePosts[0].url).toContain('/favorite/2/0');
   });
 
-  // M5 (docs/TASKS.md:261,267): видимый список /favorites строится по
-  // подтверждённому множеству Redux (selectVisibleFavoriteOffers), а не по
-  // намерению. На задержанном удалении это и отличает новую семантику от
-  // прежнего «карточка исчезает до ответа»: иконка гаснет сразу, карточка -
-  // только после fulfilled.
   it('keeps the favorite card in the visible list until a delayed remove confirms (M5)', async () => {
     const favorites = getFavoriteOffers();
 
@@ -362,12 +323,10 @@ describe('routes: signed-in mode (token + GET /login 200)', () => {
 
     await userEvent.click(screen.getAllByRole('button', {name: 'Remove from favorites'})[0]);
 
-    // Иконка (намерение) уже погасла, а карточка и счётчик - ещё подтверждённые.
     expect(screen.getByRole('button', {name: 'Add to favorites'})).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByRole('link', {name: 'Wood and stone place'})).toBeInTheDocument();
     expect(screen.getByLabelText('В избранном: 2')).toBeInTheDocument();
 
-    // Подтверждение сервера - карточка уходит из списка, счётчик догоняет.
     resolveRemove([200, {...favorites[0], isFavorite: false}]);
 
     await waitFor(() => {
@@ -395,8 +354,6 @@ describe('routes: stale token (GET /login 401)', () => {
     mock.onGet('/offers').reply(200, getOffers());
     const {router} = renderRoute('/favorites');
 
-    // 401 на проверке сеанса: приватный маршрут честно видит гостя и
-    // уводит его на /login; токен из хранилища удалён.
     await act(async () => {
       await new Promise((resolve) => {
         setTimeout(resolve, 10);
@@ -408,16 +365,6 @@ describe('routes: stale token (GET /login 401)', () => {
     expect(await screen.findByRole('heading', {name: 'Sign in'})).toBeInTheDocument();
   });
 });
-
-// ---------- Этап 9: порции H7, скрытие M6 и статус сети H11 ----------
-//
-// Регрессии маршрутов уровня КТ3: подгрузка порциями и возврат «назад»
-// с теми же порциями и прокруткой; главная под <Activity> не
-// размонтируется, а прячется (эффеты сняты, DOM и состояние живы);
-// офлайн-сбой страницы предложения возобновляется возвратом сети.
-// jsdom без IntersectionObserver - тест ставит управляемую заглушку и
-// срабатывает за браузер; window.scrollY замещается свойством, а прокрутка
-// отслеживается шпионом window.scrollTo (setup уже сделал его no-op).
 
 interface FakeRouteObserverInstance {
   callback: IntersectionObserverCallback;
@@ -437,7 +384,7 @@ class FakeRouteIntersectionObserver {
   }
 
   observe(): void {
-    // Хук только подключает детектор; записи доставляет тест.
+    void 0;
   }
 
   disconnect(): void {
@@ -445,7 +392,7 @@ class FakeRouteIntersectionObserver {
   }
 
   unobserve(): void {
-    // Не используется хуком.
+    void 0;
   }
 
   takeRecords(): IntersectionObserverEntry[] {
@@ -469,8 +416,6 @@ function lastRouteObserver(): FakeRouteObserverInstance {
   return instance;
 }
 
-// Скрытая Activity-главная: React вешает display: none на корневой узел
-// скрытого дерева - ищем его снизу вверх от живого узла главной.
 function findHiddenAncestor(element: Element | null): Element | null {
   let current = element;
 
@@ -517,7 +462,6 @@ function makeFullOffer(preview: OfferPreview): Offer {
   };
 }
 
-// Мок страницы предложения: полный объект + соседи + пустые отзывы.
 function mockFullOfferApi(offer: Offer): void {
   mock.onGet(`/offers/${offer.id}`).reply(200, offer);
   mock.onGet(`/offers/${offer.id}/nearby`).reply(200, []);
@@ -536,8 +480,6 @@ function setRouteOnline(nextOnline: boolean): void {
 }
 
 async function flushRouteSwap(): Promise<void> {
-  // Смена отображаемого экрана едет задачей анимации (setTimeout 0):
-  // промываем её, как остальные тесты маршрутов.
   await act(async () => {
     await new Promise((resolve) => {
       setTimeout(resolve, 10);
@@ -553,10 +495,6 @@ function setWindowScrollY(value: number): void {
   });
 }
 
-// Карточки основного каталога (H7): скоуп обязателен - с H10 под списком
-// появляется блок «Recently viewed» со своими <article>, а страница
-// предложения рисует сетку соседей с тем же классом `.places-grid`.
-// Считаем только выдачу главной: порции 18/12/6 остаются прежними.
 function catalogGrid(): HTMLElement {
   const grid = document.querySelector('.places-layout__list .places-grid');
 
@@ -567,15 +505,10 @@ function catalogGrid(): HTMLElement {
   return grid as HTMLElement;
 }
 
-// Карточки основного каталога (H7): скоуп обязателен - с H10 под списком
-// появляется блок «Recently viewed» со своими <article>, а страница
-// предложения рисует сетку соседей с тем же классом `.places-grid`.
-// Считаем только выдачу главной: порции 18/12/6 остаются прежними.
 function getCatalogArticles(): HTMLElement[] {
   return within(catalogGrid()).getAllByRole('article');
 }
 
-// Подвесный GET: ответ отдаёт сам тест (deferred loader для M8/H10).
 function mockDeferredGet(url: string): {settle: (status: number, data: unknown) => void} {
   let settle: (value: [number, unknown]) => void = () => undefined;
 
@@ -612,9 +545,6 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
   const AMSTERDAM_OFFERS = makeCityOffers('Amsterdam', 20, 'a');
 
   beforeEach(async () => {
-    // Память записей истории - модульный синглтон: каждый сценарий
-    // начинается с чистых снимков (ключи записей у memory-роутера
-    // совпадают между тестами: '0', '1', ...).
     resetMainHistory();
     FakeRouteIntersectionObserver.instances = [];
     globalThis.IntersectionObserver =
@@ -622,7 +552,6 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     Object.defineProperty(window.navigator, 'onLine', {value: true, configurable: true});
 
-    // Гость по умолчанию: возможный прошлый сеанс закрыт.
     mock.onDelete('/logout').reply(204);
     await appStore.dispatch(logout(undefined));
     appStore.dispatch(changeCity(DEFAULT_CITY_NAME));
@@ -647,12 +576,10 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     const {router} = renderRoute('/');
     expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
 
-    // Первая порция (pageSize: 6 карточек), детектор в DOM.
     expect(getCatalogArticles()).toHaveLength(6);
     const citiesNodeBefore = document.querySelector('.cities');
     const mainNodeBefore = document.querySelector('main.page__main');
 
-    // Докручиваем до третьей порции: 6 -> 12 -> 18.
     fireRouteIntersection(lastRouteObserver());
     expect(getCatalogArticles()).toHaveLength(12);
     fireRouteIntersection(lastRouteObserver());
@@ -660,25 +587,19 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
 
     setWindowScrollY(1500);
 
-    // Уход на предложение: главная НЕ размонтируется - прячется.
     await userEvent.click(screen.getByRole('link', {name: 'Paris offer 1'}));
     expect(await screen.findByRole('heading', {level: 1, name: 'Paris offer 1'})).toBeInTheDocument();
     await flushRouteSwap();
 
-    // Тот же самый узел главной в документе, под display: none.
     expect(document.querySelector('.cities')).toBe(citiesNodeBefore);
     expect(document.querySelector('main.page__main')).toBe(mainNodeBefore);
     expect(findHiddenAncestor(citiesNodeBefore)).not.toBeNull();
 
-    // Скрытая главная не подгружает: колбэк, вставший в очередь ДО
-    // снятия наблюдателя, игнорируется. Скрытое дерево выпадает из
-    // accessibility-дерева - карточки считаются прямо в DOM.
     const hiddenObserver = lastRouteObserver();
     fireRouteIntersection(hiddenObserver);
     expect(hiddenObserver.isActive()).toBe(false);
     expect(document.querySelectorAll('.places-grid .place-card')).toHaveLength(18);
 
-    // «Назад»: город, порции и прокрутка на месте, без отрисовки с нуля.
     await act(async () => {
       await router.navigate(-1);
     });
@@ -689,7 +610,6 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     expect(getCatalogArticles()).toHaveLength(18);
     expect(scrollToSpy).toHaveBeenCalledWith(0, 1500);
 
-    // Наблюдатель переподписан после возврата: следующая порция доступна.
     const resumedObserver = lastRouteObserver();
     expect(resumedObserver.isActive()).toBe(true);
     fireRouteIntersection(resumedObserver);
@@ -704,14 +624,12 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     const {router} = renderRoute('/');
     await screen.findByRole('heading', {name: '32 places to stay in Paris'});
 
-    // Смена города и две порции Амстердама.
     await userEvent.click(screen.getByRole('button', {name: 'Amsterdam'}));
     expect(await screen.findByRole('heading', {name: '20 places to stay in Amsterdam'})).toBeInTheDocument();
     fireRouteIntersection(lastRouteObserver());
     expect(getCatalogArticles()).toHaveLength(12);
     setWindowScrollY(900);
 
-    // «Недонабранный» текст: таймер жив, q в URL ещё не писался.
     await userEvent.type(screen.getByPlaceholderText('Search by title'), 'offer 1');
 
     const citiesNodeBefore = document.querySelector('.cities');
@@ -742,20 +660,16 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     const {router} = renderRoute('/');
     await screen.findByRole('heading', {name: '32 places to stay in Paris'});
 
-    // Три порции и прокрутка записи A ('/').
     fireRouteIntersection(lastRouteObserver());
     fireRouteIntersection(lastRouteObserver());
     expect(getCatalogArticles()).toHaveLength(18);
     setWindowScrollY(1500);
 
-    // Push сортировки: новая запись истории C, список сброшен к первой
-    // порции - так и должно быть (сброс при смене сортировки).
     await userEvent.click(screen.getByRole('button', {name: /Sort by/}));
     await userEvent.click(screen.getByRole('option', {name: 'Price: low to high'}));
     expect(await screen.findByRole('heading', {name: '32 places to stay in Paris'})).toBeInTheDocument();
     expect(getCatalogArticles()).toHaveLength(6);
 
-    // Уход на предложение и возврат к записи сортировки: своя выдача.
     await userEvent.click(screen.getByRole('link', {name: 'Paris offer 1'}));
     expect(await screen.findByRole('heading', {level: 1, name: 'Paris offer 1'})).toBeInTheDocument();
 
@@ -768,8 +682,6 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
     expect(getCatalogArticles()).toHaveLength(6);
     expect(router.state.location.search).toContain('sort=price-asc');
 
-    // Ещё «назад» - на запись A: снимок восстанавливает три порции
-    // и прокрутку, сортировка возвращается к Popular.
     await act(async () => {
       await router.navigate(-1);
     });
@@ -783,7 +695,6 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
   });
 
   it('offline failure of the offer page recovers once the network returns (H11)', async () => {
-    // Офлайн ДО открытия предложения: GET падает сетевой ошибкой.
     setRouteOnline(false);
 
     const offer = makeFullOffer(PARIS_OFFERS[0]);
@@ -793,12 +704,9 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
 
     renderRoute(`/offer/${offer.id}`);
 
-    // Экран ошибки и доступная плашка над шапкой; автоповторы
-    // не «жгутся» без сети.
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByText('Нет соединения')).toBeInTheDocument();
 
-    // Сеть ожила: ровно один повторный цикл без ручного «Повторить».
     mock.resetHandlers();
     mockFullOfferApi(offer);
 
@@ -825,20 +733,10 @@ describe('routes: H7 portions with M6 Activity and H11 offline', () => {
   });
 });
 
-// ---------- KT-4 (этап 11): H10 «Recently viewed» и M8 loader/revalidation ----------
-
 async function openFromGridLike(router: ReturnType<typeof createMemoryRouter>, index: number): Promise<void> {
   await userEvent.click(within(catalogGrid()).getAllByRole('link')[index]);
   await flushRouteSwap();
 }
-
-//
-// H10 проверяется полным путём: успешный показ на /offer/:id пишет ID в
-// six-cities-recent, главная рисует блок под списком в этом порядке (лимит
-// 4, дедуп, неизвестные ID проускаются, карточки - по полному каталогу). 404 и
-// отменённый переход историю не пишут. M8: отложенный loader, HydrateFallback,
-// индикатор перехода, отмена по request.signal, guard гонки offer-slice и
-// восстановление offline -> online ровно одним revalidate() (#36, #38).
 
 describe('routes: KT-4 H10 recently viewed', () => {
   const RECENT_KEY = 'six-cities-recent';
@@ -896,7 +794,6 @@ describe('routes: KT-4 H10 recently viewed', () => {
       'rv3',
     ]);
 
-    // Блок - под списком, карточки в порядке истории, лимит 4, ссылки живые.
     const grid = catalogGrid();
     const section = screen.getByRole('region', {name: 'Recently viewed'});
 
@@ -908,7 +805,6 @@ describe('routes: KT-4 H10 recently viewed', () => {
       'Paris offer 3',
     ]);
     expect(within(section).getByRole('link', {name: 'Paris offer 2'})).toHaveAttribute('href', '/offer/rv2');
-    // Порция каталога не изменилась: H7 считает только выдачу.
     expect(getCatalogArticles()).toHaveLength(5);
   });
 
@@ -938,7 +834,6 @@ describe('routes: KT-4 H10 recently viewed', () => {
 
     await userEvent.click(within(section).getByRole('button', {name: 'Add to favorites'}));
 
-    // Единое состояние H9/M5: счётчик шапки двигается оптимистично, POST ровно один.
     expect(await screen.findByLabelText('В избранном: 1')).toBeInTheDocument();
     expect(posted).toBe(1);
     await waitFor(() => {
@@ -962,7 +857,6 @@ describe('routes: KT-4 H10 recently viewed', () => {
 
     expect(await screen.findByRole('heading', {name: '2 places to stay in Paris'})).toBeInTheDocument();
 
-    // Успешный показ rv1 записывает id.
     await openFromGrid(router, 0);
     await act(async () => {
       await router.navigate(-1);
@@ -970,8 +864,6 @@ describe('routes: KT-4 H10 recently viewed', () => {
     await flushRouteSwap();
     expect(JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? '[]')).toEqual(['rv1']);
 
-    // Неотменённый до коммита переход: id не попадает, даже когда ответ
-    // пришёл уже после ухода.
     await openFromGrid(router, 1);
     await act(async () => {
       await router.navigate('/');
@@ -982,7 +874,6 @@ describe('routes: KT-4 H10 recently viewed', () => {
     expect(screen.getByRole('heading', {name: '2 places to stay in Paris'})).toBeInTheDocument();
     expect(JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? '[]')).toEqual(['rv1']);
 
-    // 404: страница предложения не монтируется - история та же.
     await act(async () => {
       await router.navigate('/offer/ghost404');
     });
@@ -995,7 +886,6 @@ describe('routes: KT-4 H10 recently viewed', () => {
     const amsterdam = makeCityOffers('Amsterdam', 2, 'am');
 
     mock.onGet('/offers').reply(200, [...paris, ...amsterdam]);
-    // История с дублем и несуществующим id: карточки - по полному каталогу.
     window.localStorage.setItem(RECENT_KEY, JSON.stringify(['am2', 'ghost', 'rv1', 'am2']));
 
     renderRoute('/');
@@ -1012,7 +902,6 @@ describe('routes: KT-4 H10 recently viewed', () => {
     ).toEqual(['Amsterdam offer 2', 'Paris offer 1']);
     expect(within(section).getByRole('link', {name: 'Amsterdam offer 2'})).toHaveAttribute('href', '/offer/am2');
 
-    // Смена города не меняет блок: история живёт вне выдачи города.
     await userEvent.click(screen.getByRole('button', {name: 'Amsterdam'}));
 
     expect(await screen.findByRole('heading', {name: '2 places to stay in Amsterdam'})).toBeInTheDocument();
@@ -1057,8 +946,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
 
     renderRoute('/offer/rv1');
 
-    // HydrateFallback, пока loader ждёт все три запроса; истории ещё нет.
-    // Сначала гаснет плашка проверки сеанса, затем статус грузящегося маршрута.
     expect(await screen.findByText('Loading offer…')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Loading offer…');
     expect(screen.queryByRole('heading', {level: 1})).not.toBeInTheDocument();
@@ -1089,7 +976,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
       await sleep(0);
     });
 
-    // Старый экран остаётся с доступным индикатором перехода.
     expect(screen.getByRole('heading', {level: 1, name: 'Paris offer 1'})).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Loading offer…');
 
@@ -1122,13 +1008,11 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
 
     expect(selectCurrentOffer(store.getState())?.id).toBe('rc2');
 
-    // Ответ прошлого id приходит после перехода - срез игнорирует его.
     settleStaleA([200, offerA]);
     await staleA;
 
     expect(selectCurrentOffer(store.getState())?.id).toBe('rc2');
 
-    // Отзыв к A после ухода на B не попадает в список B, свой - проходит.
     store.dispatch(postReview.fulfilled({...review, id: 'ra'}, 'req-a', {offerId: 'rc1', comment: 'A', rating: 5}));
     expect(selectReviews(store.getState())).toEqual([]);
 
@@ -1149,7 +1033,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
 
     expect(await screen.findByRole('heading', {level: 1, name: 'Paris offer 1'})).toBeInTheDocument();
     expect(selectCurrentOffer(store.getState())?.id).toBe('rv1');
-    // Синглтон приложения loader не тронул: данные пошли в переданный store.
     expect(appStore.getState().offer.offer).toBeNull();
   });
 
@@ -1175,7 +1058,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
 
     expect(await screen.findByRole('heading', {level: 1, name: 'Paris offer 1'})).toBeInTheDocument();
     await sleep(20);
-    // Смена revalidator.state не зацикливает повтор: ровно одна перезагрузка.
     expect(getCount('/offers/rv1')).toBe(2);
   });
 
@@ -1191,7 +1073,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
 
     renderRoute('/offer/rv1');
 
-    // Страница жива: заголовок и соседи на месте, отзывы - со своей ошибкой.
     expect(await screen.findByRole('heading', {level: 1, name: 'Paris offer 1'})).toBeInTheDocument();
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('link', {name: nearby[0].title})).toBeInTheDocument();
@@ -1206,7 +1087,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
 
     expect(await screen.findByRole('heading', {name: 'Reviews · 4'})).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    // Соседи не перезагружались отдельно от recovery: страница не перемонтирована.
     expect(screen.getByRole('link', {name: nearby[0].title})).toBeInTheDocument();
   });
 
@@ -1226,7 +1106,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
 
     await openFromGridLike(router, 0);
 
-    // Сеть вернулась, пока loader цели ещё не завершён.
     setRouteOnline(true);
     await sleep(0);
 
@@ -1236,14 +1115,12 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
     pendingNearby.settle(200, []);
     pendingComments.settle(200, []);
 
-    // errorElement коммитится, и ожидание recovery даёт ровно один revalidate.
     expect(await screen.findByRole('heading', {level: 1, name: 'Paris offer 1'})).toBeInTheDocument();
     expect(getCount('/offers/rv1')).toBe(2);
 
     await sleep(30);
     expect(getCount('/offers/rv1')).toBe(2);
 
-    // Уход с маршрута после восстановления не повторяет запрос.
     await act(async () => {
       await router.navigate('/');
     });
@@ -1269,7 +1146,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
     setRouteOnline(true);
     await sleep(0);
 
-    // Пользователь уходит на главную до коммита цели: ожидание гаснет.
     await act(async () => {
       await router.navigate('/');
     });
@@ -1300,8 +1176,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
 
     expect(await screen.findByRole('heading', {name: '2 places to stay in Paris'})).toBeInTheDocument();
 
-    // Переход на A завис на nearby; в этот момент сеть вернулась -
-    // ожидание восстановления привязывается к ключу цели A.
     await act(async () => {
       void router.navigate('/offer/rv1');
       await sleep(0);
@@ -1309,7 +1183,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
     setRouteOnline(true);
     await sleep(0);
 
-    // A отменён заменой цели на B; B падает 503 сразу.
     mock.onGet('/offers/rv2').networkError();
     mock.onGet('/offers/rv2/nearby').networkError();
     mock.onGet('/comments/rv2').networkError();
@@ -1321,11 +1194,9 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/offer/rv2');
 
-    // У online-перехода A нет права повторять B: B грузился при живой сети.
     await sleep(30);
     expect(getCount('/offers/rv2')).toBe(1);
 
-    // Доответчики отменённого A не влияют на состояние B.
     pendingNearbyA.settle(200, []);
     pendingCommentsA.settle(200, []);
     mock.resetHandlers();
@@ -1365,7 +1236,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
 
     expect(await screen.findByRole('heading', {level: 1, name: 'Paris offer 1'})).toBeInTheDocument();
     await sleep(30);
-    // Двойная эффектная «примерка» StrictMode не плодит второй revalidate.
     expect(getCount('/offers/rv1')).toBe(2);
   });
 
@@ -1379,8 +1249,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
     expect(await screen.findByRole('heading', {name: /404\s*Not Found/i})).toBeInTheDocument();
     expect(getCount('/offers/ghost404')).toBe(1);
 
-    // not-found - не сетевой сбой: цикл сети не запускает revalidate,
-    // повторный online без offline - тоже.
     setRouteOnline(false);
     setRouteOnline(true);
     await sleep(20);
@@ -1388,7 +1256,6 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
     await sleep(20);
     expect(getCount('/offers/ghost404')).toBe(1);
 
-    // Здоровый маршрут: offline -> online без ошибки не даёт лишних запросов.
     const offers = makeCityOffers('Paris', 1, 'rv');
 
     mock.resetHandlers();

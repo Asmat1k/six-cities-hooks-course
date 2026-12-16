@@ -7,13 +7,6 @@ import {OfferDetails} from './offer-details';
 import type {Offer, OfferPreview, Review} from '@/entities/offer';
 import {createTestStore} from '@/app/store/create-test-store';
 
-// Тесты страницы предложения (этап 2): рейтинг без округления, склонения
-// Bedroom/Bedrooms и adult/adults, галерея до 6 фото, отзывы с датами,
-// хозяин и соседние предложения. Срез pages не зависит от src/mocks (FSD:
-// моки подключает только app), поэтому данные объявлены здесь и повторяют
-// выборку моков; интеграцию с ней проверяет routes.test.tsx.
-// Форма отзыва (этап 7) диспатчит thunk - нужен тестовый стор.
-
 function makeOffer(overrides: Partial<Offer> = {}): Offer {
   return {
     id: '1',
@@ -98,8 +91,6 @@ const nearbyOffers: OfferPreview[] = [
   makePreview('4', 'Nice, cozy, warm big bed apartment'),
 ];
 
-// Экран содержит <Link> - нужен контекст роутера; форма отзыва
-// (авторизованный пользователь) диспатчит thunk - нужен стор.
 function renderOfferDetails(props: Partial<Parameters<typeof OfferDetails>[0]> = {}) {
   const testStore = createTestStore();
 
@@ -130,13 +121,10 @@ describe('OfferDetails', () => {
     expect(screen.getByRole('heading', {level: 1, name: offer.title})).toBeInTheDocument();
     expect(screen.getByText('4.8')).toBeInTheDocument();
     expect(screen.getByText('€120')).toBeInTheDocument();
-    // Метка Premium есть и на карточках соседей - проверяем именно шапку страницы.
     expect(screen.getByText('Premium', {selector: '.offer__badge'})).toBeInTheDocument();
   });
 
   it('renders the live booking bookmark pressed for a favorite offer', () => {
-    // Этап 8: закладка интерактивна (H9); без провайдера - деградация
-    // в no-op, вид определяется подтверждённым флагом предложения.
     renderOfferDetails();
 
     const booking = screen.getByRole('complementary', {name: 'Booking'});
@@ -182,7 +170,6 @@ describe('OfferDetails', () => {
 
     const dates = screen.getAllByText(/^[A-Z][a-z]+ \d{4}$/);
 
-    // Новые сверху: первый отзыв - 2019-04-24, последний - 2018-08-14.
     expect(dates).toHaveLength(4);
     expect(dates[0]).toHaveTextContent('April 2019');
     expect(dates.at(-1)).toHaveTextContent('August 2018');
@@ -204,7 +191,6 @@ describe('OfferDetails', () => {
     expect(screen.getByRole('heading', {name: 'Your review'})).toBeInTheDocument();
     expect(screen.queryByText('to leave a review')).not.toBeInTheDocument();
 
-    // rerender сохраняет wrapper с роутером - оборачивать вручную нельзя.
     rerender(
       <OfferDetails
         offer={offer}

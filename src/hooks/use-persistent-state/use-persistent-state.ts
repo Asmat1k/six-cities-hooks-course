@@ -7,30 +7,6 @@ import {
   writeStorageItem,
 } from '@/shared/lib/local-storage';
 
-// H6. `usePersistentState<T>(key, initialValue, validate)` - «useState,
-// переживающий перезагрузку»: значение лежит в localStorage под ключом
-// `key`, а чтение проходит проверку `validate` - функцию-предикату
-// `(value: unknown) => value is T`.
-//
-// Граничные случаи:
-//   - битый JSON или данные не той формы -> initialValue, без падения;
-//   - ошибка записи (переполненное хранилище, приватный режим) не роняет
-//     приложение - состояние в памяти всё равно меняется;
-//   - смена `key` (другой offerId) не утаскивает чужой черновик: значение
-//     вычисляется по актуальному ключу, и старое значение не записывается
-//     под новым ключом;
-//   - старые ключи sc-charlie-* мигрируют в six-cities-* при чтении
-//     (черновик сохраняется, новый ключ приоритетнее);
-//   - событие `storage` подхватывает изменения из другой вкладки, а
-//     same-tab событие - изменения другого экземпляра хука в этой вкладке;
-//     вкладка, которая сама записала значение, storage не получает, поэтому
-//     запись дополнительно уведомляет подписчиков своего ключа.
-//
-// Возвращает тройку [value, setValue, remove]: setValue кладёт новое
-// значение и в память, и в localStorage, remove стирает ключ (и старый
-// legacy-ключ) и возвращает initialValue - это нужно форме отзыва (H8),
-// где после успешной отправки черновик должен исчезнуть.
-
 interface MemoryValue<T> {
   key: string;
   value: T;
@@ -71,9 +47,6 @@ export function usePersistentState<T>(
   initialValue: T,
   validate: (value: unknown) => value is T,
 ): [T, SetPersistentValue<T>, RemovePersistentValue] {
-  // Внешний источник (localStorage + уведомления вкладок) читается через
-  // useSyncExternalStore: при смене key, повторной подписке после скрытия
-  // дерева и событиях storage значение всегда берётся свежим.
   const subscribe = useCallback(
     (onStoreChange: () => void) => subscribeStorageKey(key, onStoreChange),
     [key],
@@ -89,24 +62,13 @@ export function usePersistentState<T>(
     [raw, initialValue, validate],
   );
 
-  // Перенос старого ключа sc-charlie-* в six-cities-* - после commit, не
-  // во время рендера. Если запись не удалась (квота), значение уже взято
-  // из legacy-ключа чистым чтением; старый ключ остаётся на месте.
   useEffect(() => {
     migrateLegacyStorageKey(key, (storedRaw) => parseValidStoredValue(storedRaw, validate) !== null);
   }, [key, validate]);
 
-  // Запасное значение в памяти: нужно, только если запись в localStorage
-  // не удалась (квота, приватный режим). Сбрасывается при успешной записи
-  // или смене ключа (чужой ключ не читается).
   const [memoryValue, setMemoryValue] = useState<MemoryValue<T> | null>(null);
   const value = memoryValue !== null && memoryValue.key === key ? memoryValue.value : storedValue;
 
-  // Актуальное значение для функциональных обновлений: пока запись в
-  // localStorage удаётся, источник - синхронное хранилище (несколько
-  // экземпляров хука видят запись сразу); после неудачной записи (квота,
-  // приватный режим) приоритет у запасного значения в памяти, иначе
-  // повторные вызовы читали бы устаревший старый ключ из хранилища.
   const valueRef = useRef(value);
   const memoryKeyRef = useRef<string | null>(memoryValue?.key ?? null);
 

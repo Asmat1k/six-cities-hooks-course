@@ -5,14 +5,6 @@ import {describe, expect, it} from 'vitest';
 import {OfferCard} from './offer-card';
 import type {OfferPreview} from '../model/domain';
 
-// Тесты карточки предложения (этап 2): название, цена, тип, метка Premium,
-// кнопка «Избранное» и ширина звёзд рейтинга при разных значениях.
-//
-// Срез entities не зависит от src/mocks (FSD: моки подключает только app),
-// поэтому данные объявлены здесь и повторяют выборку моков: рейтинги
-// 4.8 -> 5 -> 100%, 4.3 -> 4 -> 80%, 3.1 -> 3 -> 60%, 4.5 -> 5 -> 100%.
-// Интеграцию карточки с настоящими моками проверяет routes.test.tsx.
-
 function makeOffer(overrides: Partial<OfferPreview> = {}): OfferPreview {
   return {
     id: '1',
@@ -57,7 +49,6 @@ const cozyApartment = makeOffer({
   rating: 4.5,
 });
 
-// Заголовок карточки - <Link>, для него нужен контекст роутера.
 function renderWithRouter(ui: ReactElement) {
   function RouterWrapper({children}: {children: ReactNode}) {
     return <MemoryRouter>{children}</MemoryRouter>;
@@ -100,10 +91,6 @@ describe('OfferCard', () => {
   });
 
   it('renders the live bookmark pressed only for favorite offers', () => {
-    // Этап 8: закладка интерактивна - оптимистичный слой H9. Без
-    // провайдера (этот изолированный тест карточки) кнопка деградирует
-    // в no-op, но остаётся доступной, а вид полностью определяется
-    // подтверждённым флагом предложения.
     const {rerender, container} = renderWithRouter(<OfferCard offer={premiumApartment} />);
     const addBookmark = screen.getByRole('button', {name: 'Add to favorites'});
     expect(addBookmark).toHaveAttribute('aria-pressed', 'false');

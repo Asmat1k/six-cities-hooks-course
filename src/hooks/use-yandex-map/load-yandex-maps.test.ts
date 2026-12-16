@@ -1,14 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {YandexMapsApi} from './load-yandex-maps';
 
-// Тесты загрузчика JS API (H5): скрипт добавляется в документ один раз при
-// двух одновременных вызовах; промис кэшируется до выгрузки страницы;
-// при ошибке кэш сбрасывается и следующая попытка снова добавляет скрипт.
-// jsdom не исполняет скрипты по src - события load/error стреляем сами.
-// Подстановка window.ymaps3 - через vi.stubGlobal: глобал объявлен
-// структурным типом YandexMapsApi, а фейку достаточно быть распознаваемой
-// по ссылке (загрузчик возвращает её как есть).
-
 interface LoaderModule {
   loadYandexMapsApi(apiKeyValue: string): Promise<YandexMapsApi>;
 }
@@ -25,7 +17,6 @@ describe('loadYandexMapsApi', () => {
   let loader: LoaderModule;
 
   beforeEach(async () => {
-    // Свежий модуль на каждый тест: кэш промиса живёт на уровне модуля.
     vi.resetModules();
     vi.unstubAllGlobals();
     loader = await import('./load-yandex-maps');
@@ -51,7 +42,6 @@ describe('loadYandexMapsApi', () => {
   });
 
   it('embeds the key and the v3 version into the script url', () => {
-    // Событие load не стреляем: проверяем только URL добавленного скрипта.
     void loader.loadYandexMapsApi('my test key');
 
     const script = document.head.querySelector('script[src*="api-maps.yandex.ru"]');
@@ -71,7 +61,6 @@ describe('loadYandexMapsApi', () => {
 
     expect(await first).toBe(FAKE_API);
 
-    // Повторный вызов после загрузки: скрипт больше не добавляется.
     await expect(loader.loadYandexMapsApi('test-key')).resolves.toBe(FAKE_API);
     expect(document.head.querySelectorAll('script[src*="api-maps.yandex.ru"]')).toHaveLength(1);
   });
@@ -84,7 +73,6 @@ describe('loadYandexMapsApi', () => {
 
     await expect(first).rejects.toThrow('Failed to load the Yandex Maps script.');
 
-    // Кэш сброшен: новая попытка добавляет новый скрипт.
     vi.stubGlobal('ymaps3', FAKE_API);
     const retry = loader.loadYandexMapsApi('test-key');
     const scripts = document.head.querySelectorAll('script[src*="api-maps.yandex.ru"]');
@@ -96,7 +84,6 @@ describe('loadYandexMapsApi', () => {
   });
 
   it('rejects when the script did not define the ymaps3 global', async () => {
-    // Глобал не подставлен: как будто скрипт загрузился, но API не объявил.
     const promise = loader.loadYandexMapsApi('test-key');
 
     const script = document.head.querySelector('script[src*="api-maps.yandex.ru"]');

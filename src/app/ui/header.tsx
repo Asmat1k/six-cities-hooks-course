@@ -12,10 +12,6 @@ interface HeaderProps {
   onSignOut: () => void;
 }
 
-// Шапка из вёрстки: логотип и блок пользователя. С этапа 7 статус сессии
-// настоящий: гость видит «Sign in», авторизованный - email, число
-// избранного и «Sign out» (markup/favorites.html). Данные приходят из
-// layout приложения; здесь только отображение и кнопка выхода.
 export function Header({auth, favoritesCount, onSignOut}: HeaderProps) {
   const pathname = useLocation().pathname;
 

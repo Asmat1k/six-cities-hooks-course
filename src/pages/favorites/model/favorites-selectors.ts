@@ -1,11 +1,6 @@
 import {createSelector} from '@reduxjs/toolkit';
 import type {OfferPreview} from '@/entities/offer';
 
-// Модель избранного (этап 9, Д18): видимый список и группы по городам -
-// createSelector. Видимость строится по подтверждённому множеству id из
-// Redux (H9/M5): useOptimistic отвечает только за иконку кнопки, а список
-// /favorites обновляется после подтверждения POST.
-
 export const selectVisibleFavoriteOffers = createSelector(
   [
     (offers: readonly OfferPreview[]) => offers,
@@ -23,7 +18,6 @@ export interface FavoriteCityGroup {
   offers: OfferPreview[];
 }
 
-// Группировка по городам - порядок групп следует порядку списка.
 export const selectFavoriteCityGroups = createSelector(
   [(offers: readonly OfferPreview[]) => offers],
   (offers) => {

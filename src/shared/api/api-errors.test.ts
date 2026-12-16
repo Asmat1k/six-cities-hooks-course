@@ -11,11 +11,6 @@ import {
   isServerError,
 } from './api-errors';
 
-// Регрессия классификации H2 (docs/TASKS.md:234): автоповтор разрешён при
-// сетевом сбое, таймауте и 5xx; 4xx и отмена - нет. Таймаут axios даёт
-// ECONNABORTED/ETIMEDOUT без response - здесь он закреплён явно, настоящим
-// AxiosError, а не только через mock-adapter в тестах загрузчика.
-
 function withResponse(code: string, status: number): AxiosError {
   const response = {status, data: {}, statusText: '', headers: {}, config: {}} as AxiosResponse;
 

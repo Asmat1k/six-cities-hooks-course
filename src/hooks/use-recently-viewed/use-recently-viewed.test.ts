@@ -11,14 +11,6 @@ import {
 } from './use-recently-viewed';
 import {LEGACY_STORAGE_PREFIX, STORAGE_PREFIX} from '@/shared/config/variant';
 
-// H10 (этап 11): контракт «Recently viewed» - список ID newest-first, без
-// дублей, не длиннее RECENT_VIEWED_LIMIT (4), ключ six-cities-recent.
-// Хранение и миграция legacy sc-charlie-recent достаются из
-// usePersistentState (H6), здесь проверяется предметная логика хука и его
-// границы: пустой id, битые данные, нормализация длинной/дублированной
-// истории, синхронизация двух экземпляров и атомарность двух вызовов подряд
-// (finding reviewer #38: второй add не должен терять первый ID).
-
 const LEGACY_KEY = `${LEGACY_STORAGE_PREFIX}-recent`;
 const NEW_KEY = `${STORAGE_PREFIX}-recent`;
 
@@ -139,7 +131,6 @@ describe('useRecentlyViewed - контракт H10', () => {
 
     expect(result.current.recentIds).toEqual(['a', 'b', 'c', 'd']);
 
-    // Нормализация закрепляется в хранилище, а не живёт только в памяти.
     expect(storedRecent()).toEqual(['a', 'b', 'c', 'd']);
   });
 
@@ -166,10 +157,6 @@ describe('useRecentlyViewed - контракт H10', () => {
   });
 });
 
-// Регрессия #48: при недоступном localStorage (quota/private mode)
-// хук обязан дописывать историю в memory-fallback, а не перечитывать
-// устаревшее хранилище; EMPTY-значение стабильно (см. 'keeps the add
-// callback stable').
 describe('useRecentlyViewed - storage unavailable (quota, #48)', () => {
   it('functional adds keep working through the memory fallback', () => {
     window.localStorage.setItem(NEW_KEY, JSON.stringify(['X']));
@@ -236,7 +223,6 @@ describe('normalizeRecentIds', () => {
   });
 });
 
-// Регрессия на ключ хранилища из TASKS: six-cities-recent.
 describe('useRecentlyViewed - storage key', () => {
   it('writes exactly the six-cities-recent key', () => {
     expect(RECENT_VIEWED_STORAGE_KEY).toBe('six-cities-recent');

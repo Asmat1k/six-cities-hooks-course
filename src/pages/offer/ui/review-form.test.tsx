@@ -5,15 +5,6 @@ import {ReviewForm} from './review-form';
 import {createTestStore, type TestStore} from '@/app/store/create-test-store';
 import {STORAGE_PREFIX} from '@/shared/config/variant';
 
-// Тесты формы отзыва (H8 + этап 7): звёзды оценки, валидация кнопки,
-// черновик в localStorage, блокировка во время настоящей отправки
-// POST /comments/{offerId}, успех с очисткой и удалением черновика,
-// ошибка с сохранением данных, синхронизация полей с черновиком из
-// другой вкладки (H6, событие storage). Сервер подменяется
-// axios-mock-adapter на экземпляре axios тестового хранилища.
-// Отрисовку ошибки от мок-состояния проверяет отдельно
-// review-form-error.test.tsx.
-
 const OFFER_ID = '7';
 const DRAFT_KEY = `${STORAGE_PREFIX}-draft-${OFFER_ID}`;
 const VALID_TEXT = 'A quiet cozy place with everything we needed for the weekend.';
@@ -105,7 +96,6 @@ describe('ReviewForm', () => {
     expect(screen.getByLabelText('Review text')).toBeDisabled();
     expect(screen.getByRole('radio', {name: 'perfect'})).toBeDisabled();
 
-    // «Сервер» видит запрос несколькими микрозадачами позже отправки.
     await vi.waitFor(() => {
       expect(resolveSubmit).not.toBeNull();
     });
@@ -141,16 +131,13 @@ describe('ReviewForm', () => {
     fillValidForm();
     fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
-    // Автомат H8 показывает своё сообщение сбоя (не текст сервера).
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Something went wrong while sending your review.',
     );
-    // Данные не теряются: повторная отправка возможна без повторного ввода.
     expect(screen.getByLabelText('Review text')).toHaveValue(VALID_TEXT);
     expect(screen.getByRole('radio', {name: 'good'})).toBeChecked();
     expect(screen.getByRole('button', {name: 'Submit'})).toBeEnabled();
 
-    // Повтор с удачей: форма восстанавливается после ошибки.
     testStore.mock.onPost(`/comments/${OFFER_ID}`).reply(201, makePostedReview());
     fireEvent.click(screen.getByRole('button', {name: 'Submit'}));
 
@@ -162,7 +149,6 @@ describe('ReviewForm', () => {
 
     const externalDraft = JSON.stringify({rating: 5, text: 'Typed in another tab.'});
 
-    // «Вторая вкладка» записала черновик: событие storage доезжает до этой.
     window.localStorage.setItem(DRAFT_KEY, externalDraft);
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', {key: DRAFT_KEY}));
@@ -171,7 +157,6 @@ describe('ReviewForm', () => {
     expect(screen.getByRole('radio', {name: 'perfect'})).toBeChecked();
     expect(screen.getByLabelText('Review text')).toHaveValue('Typed in another tab.');
 
-    // Обратной записи нет: в хранилище ровно то, что положила «вторая вкладка».
     expect(window.localStorage.getItem(DRAFT_KEY)).toBe(externalDraft);
   });
 
@@ -182,7 +167,6 @@ describe('ReviewForm', () => {
     expect(screen.getByRole('radio', {name: 'good'})).toBeChecked();
     expect(screen.getByLabelText('Review text')).toHaveValue('Restored draft.');
 
-    // «Вторая вкладка» отправила отзыв и удалила черновик.
     window.localStorage.removeItem(DRAFT_KEY);
     act(() => {
       window.dispatchEvent(new StorageEvent('storage', {key: DRAFT_KEY}));
@@ -191,7 +175,6 @@ describe('ReviewForm', () => {
     expect(screen.getByRole('radio', {name: 'good'})).not.toBeChecked();
     expect(screen.getByLabelText('Review text')).toHaveValue('');
 
-    // Ключ не ожил обратно: синхронизация только читает черновик.
     expect(window.localStorage.getItem(DRAFT_KEY)).toBeNull();
   });
 });

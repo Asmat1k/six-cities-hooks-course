@@ -2,12 +2,6 @@ import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {useOnlineStatus} from './use-online-status';
 
-// Тесты H11 (TASKS.md, этап 9): статус сети через useSyncExternalStore.
-// jsdom держит navigator.onLine === true; тест переключает свойство
-// вручную и рассылает настоящие события `online` / `offline` окна.
-// Подписка должна быть симметричной: оба слушателя снимаются при
-// размонтировании - проверяется подсчётом add/removeEventListener.
-
 interface OnlineState {
   setOnline(nextOnline: boolean): void;
 }
@@ -75,8 +69,6 @@ describe('useOnlineStatus', () => {
 
     const {result: second} = renderHook(() => useOnlineStatus());
 
-    // Каждый экземпляр хука подписывается сам (useSyncExternalStore не
-    // дедуплицирует провайдеров), но слушателей ровно по одному на событие.
     expect(addEventListenerSpy.mock.calls.length - firstCalls).toBe(2);
 
     act(() => {
@@ -92,7 +84,6 @@ describe('useOnlineStatus', () => {
       online.setOnline(true);
     });
 
-    // Оставшийся экземпляр всё ещё подписан и живёт.
     expect(second.current).toBe(true);
   });
 
@@ -115,7 +106,6 @@ describe('useOnlineStatus', () => {
 
     expect(removed).toEqual(['offline', 'online']);
 
-    // Снятые слушатели больше не получают события: статус заморожен.
     Object.defineProperty(window.navigator, 'onLine', {value: false, configurable: true});
     window.dispatchEvent(new Event('offline'));
     Object.defineProperty(window.navigator, 'onLine', {value: true, configurable: true});

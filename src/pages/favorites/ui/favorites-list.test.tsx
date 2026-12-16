@@ -5,13 +5,6 @@ import {describe, expect, it} from 'vitest';
 import {FavoritesList} from './favorites-list';
 import type {City, OfferPreview} from '@/entities/offer';
 
-// Тесты избранных (этап 2-3): группировка по городам, компактная карточка
-// и повторное использование карточки предложения. Срез pages не зависит от
-// src/mocks (FSD: моки подключает только app), поэтому данные объявлены
-// здесь и повторяют выборку моков - два избранных предложения в Амстердаме;
-// группировка по нескольким городам проверяется на локальных данных.
-// Интеграцию с моками проверяет routes.test.tsx.
-
 function makeOffer(id: string, cityName: string, title: string): OfferPreview {
   const city: City = {
     name: cityName,
@@ -32,13 +25,11 @@ function makeOffer(id: string, cityName: string, title: string): OfferPreview {
   };
 }
 
-// Два избранных мока: комната и апартаменты в Амстердаме.
 const favoriteOffers: OfferPreview[] = [
   {...makeOffer('2', 'Amsterdam', 'Wood and stone place'), type: 'room', price: 80},
   makeOffer('4', 'Amsterdam', 'Nice, cozy, warm big bed apartment'),
 ];
 
-// Список содержит <Link> - нужен контекст роутера.
 function renderFavoritesList(ui: ReactElement) {
   function RouterWrapper({children}: {children: ReactNode}) {
     return <MemoryRouter>{children}</MemoryRouter>;

@@ -2,11 +2,6 @@ import {act, renderHook} from '@testing-library/react';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {usePagedList} from './use-paged-list';
 
-// Тесты H7 (TASKS.md, этап 9): список порциями с IntersectionObserver.
-// jsdom не реализует IntersectionObserver - тест ставит управляемую
-// заглушку: колбэк наблюдателя вызывается руками, как это сделал бы
-// браузер при пересечении детектора.
-
 interface FakeObserverInstance {
   callback: IntersectionObserverCallback;
   observedElements: Element[];
@@ -37,7 +32,7 @@ class FakeIntersectionObserver {
   }
 
   unobserve(): void {
-    // Хук использует только observe/disconnect.
+    void 0;
   }
 
   takeRecords(): IntersectionObserverEntry[] {
@@ -53,8 +48,6 @@ function makeEntry(isIntersecting: boolean): IntersectionObserverEntry {
   return {isIntersecting} as IntersectionObserverEntry;
 }
 
-// Срабатывание наблюдателя: как браузер, колбэк вызывается со списком
-// записей, а очередь доставки может задержаться.
 function fireIntersection(instance: FakeObserverInstance, isIntersecting = true): void {
   act(() => {
     instance.callback([makeEntry(isIntersecting)], {} as IntersectionObserver);
@@ -71,8 +64,6 @@ function lastObserver(): FakeObserverInstance {
   return instance;
 }
 
-// Детектор - реальный DOM-узел, как в разметке: колбэк-ref хука получает
-// его, и эффект наблюдателя запускается.
 function attachSentinel(hook: {result: {current: ReturnType<typeof usePagedList<string>>}}): void {
   const sentinel = document.createElement('div');
 
@@ -127,7 +118,6 @@ describe('usePagedList', () => {
     expect(result.current.portionsCount).toBe(3);
     expect(result.current.hasMore).toBe(false);
 
-    // Остатка нет: детектор не наблюдается, повторы ничего не меняют.
     fireIntersection(lastObserver());
     expect(result.current.visibleItems).toHaveLength(20);
     expect(result.current.portionsCount).toBe(3);
@@ -151,7 +141,6 @@ describe('usePagedList', () => {
     fireIntersection(lastObserver());
     expect(result.current.portionsCount).toBe(3);
 
-    // Три независимых сброса: город, сортировка, применённый поиск.
     rerender({items, resetKey: 'Amsterdam|popular|', initialPortions: undefined});
     expect(result.current.portionsCount).toBe(1);
     expect(result.current.visibleItems).toHaveLength(8);
@@ -168,8 +157,6 @@ describe('usePagedList', () => {
   });
 
   it('does not reset when the offer list is only re-ordered or flags change', () => {
-    // Сигнатура сброса - состав/порядок id выдачи: наведение на карточку
-    // и смена флага избранного порции не сбрасывают.
     const rendered = renderPaged(makeItems(12), 'Paris|popular|');
     const {result, rerender} = rendered;
     attachSentinel(rendered);
@@ -177,7 +164,6 @@ describe('usePagedList', () => {
     fireIntersection(lastObserver());
     expect(result.current.portionsCount).toBe(2);
 
-    // Тот же порядок id (содержимое карточек могло обновиться).
     rerender({items: makeItems(12), resetKey: 'Paris|popular|', initialPortions: undefined});
     expect(result.current.portionsCount).toBe(2);
   });
@@ -194,8 +180,6 @@ describe('usePagedList', () => {
   });
 
   it('ignores a callback that was queued before the observer disconnected', () => {
-    // «Докрутил и мгновенно ушёл со страницы»: колбэк уже стоял в очереди
-    // браузера, когда эффект закрылся и снял наблюдателя.
     const rendered = renderPaged(makeItems(20), 'paris|popular|');
     attachSentinel(rendered);
 
@@ -210,10 +194,6 @@ describe('usePagedList', () => {
   });
 
   it('ignores a callback queued by the previous observer after re-subscription', () => {
-    // Гонка без размонтирования: смена выдачи (город) перезапускает эффект,
-    // старый наблюдатель отключён, но его колбэк уже стоял в очереди.
-    // Общий флаг активности новый эффект возвращает в true - и «мёртвый»
-    // колбэк докладыает порцию поверх сброса к первой (замечание reviewer #4).
     const rendered = renderPaged(makeItems(20), 'Paris|popular|');
     const {result, rerender} = rendered;
     attachSentinel(rendered);
@@ -222,19 +202,15 @@ describe('usePagedList', () => {
     fireIntersection(first);
     expect(result.current.portionsCount).toBe(2);
 
-    // Новый массив выдачи и новый ключ: эффект закрывается и открывается
-    // заново, показ сбрасывается к первой порции.
     rerender({items: makeItems(20), resetKey: 'Amsterdam|popular|', initialPortions: undefined});
     expect(result.current.portionsCount).toBe(1);
     expect(first.isActive()).toBe(false);
 
-    // Отложенная доставка от уже отключённого наблюдателя: порция не растёт.
     act(() => {
       first.callback([makeEntry(true)], {} as IntersectionObserver);
     });
     expect(result.current.portionsCount).toBe(1);
 
-    // Живой наблюдатель при этом работает как обычно.
     fireIntersection(lastObserver());
     expect(result.current.portionsCount).toBe(2);
   });
@@ -248,11 +224,8 @@ describe('usePagedList', () => {
       result.current.observeSentinel(sentinel);
     });
 
-    // Эффект наблюдателя подключён к живому детектору.
     expect(lastObserver().observedElements).toContain(sentinel);
 
-    // Смена города сбрасывает порции к первой: остаток снова есть, и
-    // детектор остаётся под наблюдением.
     rerender({items, resetKey: 'Cologne|popular|', initialPortions: undefined});
     expect(result.current.portionsCount).toBe(1);
 

@@ -1,10 +1,6 @@
 import {Link} from 'react-router';
 import './not-found.css';
 
-// Единый экран 404 (markup/404.html) - и для неизвестных адресов, и для
-// несуществующего id предложения. В SPA он рендерится без смены URL:
-// адрес остаётся тем, что открыл пользователь.
-
 export function NotFoundPage() {
   return (
     <>

@@ -6,12 +6,6 @@ import {MainPage} from './main-page';
 import type {City, OfferPreview} from '@/entities/offer';
 import {SEARCH_DEBOUNCE_MS} from '@/shared/config/variant';
 
-// Тесты главной (этапы 4-6): поиск с дебаунсом 500 мс и историей
-// (replace для q, push для сортировки), обе гонки H4 (Back во время
-// ожидания; сортировка до истечения таймера - и новый sort, и новый q),
-// Enter и очистка, поиск вместе со сменой города и сортировкой.
-// Тестовый роутер - memory: имитация Back/Forward через navigate(delta).
-
 const PARIS: City = {
   name: 'Paris',
   location: {latitude: 48.85661, longitude: 2.35222, zoom: 10},
@@ -48,10 +42,6 @@ const OFFERS: OfferPreview[] = [
 
 const CITY_BY_NAME: Record<string, City> = {Paris: PARIS, Amsterdam: AMSTERDAM};
 
-// Стенд повторяет контракт MainRoute: город кликается - отображаемый
-// город меняется (в реальном приложении - через Redux и startTransition),
-// а предложения отображаемого города приходят уже отфильтрованными
-// мемоизированным селектором каталога (этап 9).
 function MainHarness() {
   const [displayedCity, setDisplayedCity] = useState<City>(PARIS);
   const displayedOffers = useMemo(
@@ -74,8 +64,6 @@ function MainHarness() {
 
 type TestRouter = ReturnType<typeof createMemoryRouter>;
 
-// initialIndex нужен явно: memory-роутер по умолчанию стартует с ПОСЛЕДНЕЙ
-// записи initialEntries.
 function renderMain(initialEntries: string[], initialIndex = 0): {router: TestRouter} {
   const router = createMemoryRouter([{path: '/', element: <MainHarness />}], {
     initialEntries,
@@ -112,10 +100,6 @@ function selectSort(label: string) {
   fireEvent.click(within(screen.getByRole('listbox')).getByText(label));
 }
 
-// Memory-роутер не стреляет popstate - браузер в реальности стреляет его сам
-// на каждую кнопку «назад/вперёд»; в тесте имитируем браузер. navigate
-// асинхронный: ждём его внутри act, чтобы роутер и React успели закрыть
-// переход до проверок.
 async function goBack(router: TestRouter) {
   await act(async () => {
     window.dispatchEvent(new PopStateEvent('popstate'));
@@ -146,7 +130,6 @@ describe('MainPage: state in the url', () => {
     expect(router.state.location.search).toBe('?sort=price-asc&q=loft');
     expect(screen.getByText('Price: low to high', {selector: '#sort-current'})).toBeInTheDocument();
     expect(getSearchInput().value).toBe('loft');
-    // Отфильтровано по «loft» и отсортировано по цене по возрастанию.
     expectCardTitles(['Cozy loft by the Seine', 'Bright loft near Montmartre']);
   });
 
@@ -188,7 +171,6 @@ describe('MainPage: state in the url', () => {
 
     expect(router.state.location.search).toBe('?q=house');
 
-    // Отложенного вызова после Enter не остаётся.
     act(() => {
       vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS * 2);
     });
@@ -222,8 +204,6 @@ describe('MainPage: history behaviour', () => {
     applyPendingSearch();
     expect(router.state.location.search).toBe('?q=house');
 
-    // Back возвращает соседнюю запись ДО ввода: между ней и применённым
-    // поиском нет промежуточных записей с каждой буквой - q писал replace.
     await goBack(router);
 
     expect(router.state.location.search).toBe('?before=1');
@@ -264,16 +244,12 @@ describe('MainPage: H4 races', () => {
       vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS - 100);
     });
 
-    // «Назад» до истечения таймера: popstate отменяет отложенный поиск
-    // синхронно, до того как роутер обработал переход.
     await goBack(router);
 
-    // Поле восстановлено из URL целевой записи, список - по её q.
     expect(router.state.location.search).toBe('?q=loft');
     expect(getSearchInput().value).toBe('loft');
     expectCardTitles(['Bright loft near Montmartre', 'Cozy loft by the Seine']);
 
-    // Таймер отменён: даже после истечения 500 мс ничего не дописалось.
     act(() => {
       vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS * 2);
     });
@@ -295,7 +271,6 @@ describe('MainPage: H4 races', () => {
 
     await goForward(router);
 
-    // Целевая запись - /?q=loft: поле восстановлено из неё, таймер снят.
     expect(getSearchInput().value).toBe('loft');
 
     act(() => {
@@ -314,21 +289,15 @@ describe('MainPage: H4 races', () => {
       vi.advanceTimersByTime(200);
     });
 
-    // Сортировка до таймера: push создаёт запись с sort.
     selectSort('Price: low to high');
     expect(router.state.location.search).toBe('?utm=promo&sort=price-asc');
 
-    // Дождались таймера: q дописан в актуальную запись - со свежим
-    // сеттером, а не со снимком параметров на момент ввода. Посторонний
-    // параметр уцелел.
     applyPendingSearch();
 
     expect(router.state.location.search).toBe('?utm=promo&sort=price-asc&q=loft');
     expect(screen.getByText('Price: low to high', {selector: '#sort-current'})).toBeInTheDocument();
     expectCardTitles(['Cozy loft by the Seine', 'Bright loft near Montmartre']);
 
-    // «Назад» возвращает запись ДО сортировки: сортировка сброшена,
-    // поле восстановлено из URL (q там не было).
     await goBack(router);
 
     expect(router.state.location.search).toBe('?utm=promo');
@@ -352,7 +321,6 @@ describe('MainPage: search with city and sort together', () => {
     expect(screen.getByRole('heading', {name: '0 places to stay in Amsterdam'})).toBeInTheDocument();
     expectCardTitles([]);
 
-    // URL не трогался сменой города: q остался.
     fireEvent.click(screen.getByRole('button', {name: 'Paris'}));
     expectCardTitles(['Bright loft near Montmartre', 'Cozy loft by the Seine']);
   });
