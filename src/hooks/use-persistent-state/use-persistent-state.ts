@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState, useSyncExternalStore} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore} from 'react';
 import {
   migrateLegacyStorageKey,
   readStorageItem,
@@ -63,7 +63,7 @@ function parseStoredValue<T>(
   return parsed !== null ? parsed.value : initialValue;
 }
 
-export type SetPersistentValue<T> = (value: T) => void;
+export type SetPersistentValue<T> = (value: T | ((current: T) => T)) => void;
 export type RemovePersistentValue = () => void;
 
 export function usePersistentState<T>(
@@ -102,21 +102,62 @@ export function usePersistentState<T>(
   const [memoryValue, setMemoryValue] = useState<MemoryValue<T> | null>(null);
   const value = memoryValue !== null && memoryValue.key === key ? memoryValue.value : storedValue;
 
+  // Актуальное значение для функциональных обновлений: пока запись в
+  // localStorage удаётся, источник - синхронное хранилище (несколько
+  // экземпляров хука видят запись сразу); после неудачной записи (квота,
+  // приватный режим) приоритет у запасного значения в памяти, иначе
+  // повторные вызовы читали бы устаревший старый ключ из хранилища.
+  const valueRef = useRef(value);
+  const memoryKeyRef = useRef<string | null>(memoryValue?.key ?? null);
+
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
+
   const setPersistedValue = useCallback<SetPersistentValue<T>>(
     (nextValue) => {
-      if (writeStorageItem(key, nextValue)) {
+      let currentValue: T;
+
+      if (memoryKeyRef.current === key) {
+        currentValue = valueRef.current;
+      } else {
+        const storedRaw = readStorageItem(
+          key,
+          (storedRawCandidate) => parseValidStoredValue(storedRawCandidate, validate) !== null,
+        );
+
+        currentValue =
+          parseValidStoredValue(storedRaw, validate) !== null
+            ? parseStoredValue(storedRaw, initialValue, validate)
+            : valueRef.current;
+      }
+
+      const resolvedValue =
+        typeof nextValue === 'function'
+          ? (nextValue as (current: T) => T)(currentValue)
+          : nextValue;
+
+      valueRef.current = resolvedValue;
+
+      if (writeStorageItem(key, resolvedValue)) {
+        memoryKeyRef.current = null;
         setMemoryValue(null);
       } else {
-        setMemoryValue({key, value: nextValue});
+        memoryKeyRef.current = key;
+        setMemoryValue({key, value: resolvedValue});
       }
     },
-    [key],
+    [key, initialValue, validate],
   );
 
   const removeValue = useCallback<RemovePersistentValue>(() => {
+    valueRef.current = initialValue;
+
     if (removeStorageItem(key)) {
+      memoryKeyRef.current = null;
       setMemoryValue(null);
     } else {
+      memoryKeyRef.current = key;
       setMemoryValue({key, value: initialValue});
     }
   }, [key, initialValue]);

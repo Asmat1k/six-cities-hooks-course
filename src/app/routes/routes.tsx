@@ -1,6 +1,15 @@
-import {Navigate, useLocation, useNavigationType, useParams} from 'react-router';
+import {
+  Navigate,
+  isRouteErrorResponse,
+  useLoaderData,
+  useLocation,
+  useNavigation,
+  useNavigationType,
+  useRevalidator,
+  useRouteError,
+  useSearchParams,
+} from 'react-router';
 import {NavigationType} from 'react-router';
-import {useSearchParams} from 'react-router';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {addTransitionType, startTransition} from 'react';
 import type {ReactNode} from 'react';
@@ -12,20 +21,29 @@ import {NotFoundPage} from '@/pages/not-found';
 import {OfferPage} from '@/pages/offer';
 import {AppLayout} from '@/app/ui/app-layout';
 import {readMainSnapshot, saveMainViewDetails, type MainHistorySnapshot} from '@/app/ui/main-history';
-import {useOfferLoader} from '@/hooks/use-offer-loader/use-offer-loader';
+import {createOfferLoader, type OfferLoaderData} from './offer-loader';
+import {useRecentlyViewed} from '@/hooks/use-recently-viewed/use-recently-viewed';
 import {selectOffersByCity} from '@/app/store/catalog-selectors';
 import {PageLoader, RequestError} from '@/shared/ui/page-states/page-states';
 import {
+  appStore,
   changeCity,
   fetchFavorites,
   fetchOffers,
   selectAuthInfo,
   selectCatalogStatus,
   selectCityName,
+  selectCurrentOffer,
   selectFavoriteIds,
   selectFavoritesList,
   selectFavoritesStatus,
+  selectNearbyOffers,
+  selectNearbyStatus,
+  selectOffers,
+  selectReviews,
+  selectReviewsStatus,
 } from '@/app/store';
+import type {AppStore} from '@/app/store';
 import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
 import {CITIES, CITY_NAMES, DEFAULT_CITY_NAME} from '@/shared/config/cities';
 
@@ -91,17 +109,87 @@ function MainSlotRoute() {
   return null;
 }
 
-// Адаптер страницы предложения (H2): читает `:id` из адреса и грузит
-// предложение, соседей и отзывы через useOfferLoader. Отмена гонок,
-// автоповторы и статусы - внутри хука; здесь только выбор экрана:
-// загрузка - спиннер, 404 - экран 404, сетевой сбой - сообщение и кнопка
-// «Повторить».
-function OfferRoute() {
-  const {id} = useParams();
-  const isAuthorized = useAppSelector((state) => selectAuthInfo(state) !== null);
-  const loader = useOfferLoader(id ?? '');
+// Первая загрузка маршрута предложения (M8): открыли /offer/:id по прямой
+// ссылке - router показывает HydrateFallback, пока loader грузит данные.
+function OfferHydrateFallback() {
+  return (
+    <RouteStateScreen>
+      <PageLoader text="Loading offer…" />
+    </RouteStateScreen>
+  );
+}
 
-  if (loader.status === 'idle' || loader.status === 'loading') {
+// Ошибка маршрута предложения (M8): 404 - общий экран 404 без смены URL;
+// сетевой сбой/5xx - экран ошибки с «Try again», который перезапускает
+// loader через revalidate().
+function OfferRouteError() {
+  const error = useRouteError();
+  const revalidator = useRevalidator();
+
+  if (isRouteErrorResponse(error) && error.status === 404) {
+    return <NotFoundPage />;
+  }
+
+  const message =
+    isRouteErrorResponse(error) && typeof error.data === 'string' && error.data !== ''
+      ? error.data
+      : undefined;
+
+  return (
+    <RouteStateScreen>
+      <RequestError
+        text={message}
+        onRetry={() => {
+          void revalidator.revalidate();
+        }}
+      />
+    </RouteStateScreen>
+  );
+}
+
+// Страница предложения получает данные из loader маршрута (M8, этап 11):
+// loader вызывает thunk-и Redux и передаёт им отмену request.signal.
+// Отображаемый снимок - loaderData до коммита перехода и live Redux после
+// него: избранное, новый отзыв и прочие подтверждённые изменения сразу
+// видны на странице. При переходе между предложениями старый экран остаётся
+// с индикатором useNavigation до прихода нового loaderData.
+function OfferRoute() {
+  const loaderData = useLoaderData<OfferLoaderData | null>();
+  const navigation = useNavigation();
+  const revalidator = useRevalidator();
+  const isAuthorized = useAppSelector((state) => selectAuthInfo(state) !== null);
+  const {addRecentlyViewed} = useRecentlyViewed();
+
+  const liveOffer = useAppSelector(selectCurrentOffer);
+  const liveNearby = useAppSelector(selectNearbyOffers);
+  const liveNearbyStatus = useAppSelector(selectNearbyStatus);
+  const liveReviews = useAppSelector(selectReviews);
+  const liveReviewsStatus = useAppSelector(selectReviewsStatus);
+
+  const isSnapshotActive =
+    (navigation.state === 'loading' || revalidator.state === 'loading') && loaderData !== null;
+  const offer = isSnapshotActive ? loaderData.offer : liveOffer ?? loaderData?.offer ?? null;
+  const nearby = isSnapshotActive ? loaderData.nearby : liveNearby;
+  const nearbyStatus = isSnapshotActive ? loaderData.nearbyStatus : liveNearbyStatus;
+  const reviews = isSnapshotActive ? loaderData.reviews : liveReviews;
+  const reviewsStatus = isSnapshotActive ? loaderData.reviewsStatus : liveReviewsStatus;
+
+  const shownOfferId = offer?.id ?? null;
+
+  // H10: в историю попадает только успешно показанное предложение; эффект
+  // зависит от id, поэтому повторная загрузка/ревалидация того же маршрута
+  // историю не трогает.
+  useEffect(() => {
+    if (shownOfferId !== null) {
+      addRecentlyViewed(shownOfferId);
+    }
+  }, [shownOfferId, addRecentlyViewed]);
+
+  // Индикатор перехода между предложениями (M8): useNavigation.state.
+  const isNavigatingToOffer =
+    navigation.state === 'loading' && navigation.location.pathname.startsWith('/offer/');
+
+  if (offer === null) {
     return (
       <RouteStateScreen>
         <PageLoader text="Loading offer…" />
@@ -109,34 +197,26 @@ function OfferRoute() {
     );
   }
 
-  if (loader.status === 'not-found') {
-    return <NotFoundPage />;
-  }
-
-  if (loader.status === 'error') {
-    return (
-      <RouteStateScreen>
-        <RequestError text={loader.error ?? undefined} onRetry={loader.retry} />
-      </RouteStateScreen>
-    );
-  }
-
-  const offer = loader.offer;
-
-  if (offer === null) {
-    return <NotFoundPage />;
-  }
-
   return (
-    <OfferPage
-      offer={offer}
-      reviews={loader.reviews}
-      nearbyOffers={loader.nearby}
-      reviewsStatus={loader.reviewsStatus}
-      nearbyStatus={loader.nearbyStatus}
-      onSectionRetry={loader.retry}
-      isAuthorized={isAuthorized}
-    />
+    <>
+      {isNavigatingToOffer ? (
+        <div className="route-loading" role="status">
+          <span className="spinner" aria-hidden="true" />
+          <span className="loader__text">Loading offer…</span>
+        </div>
+      ) : null}
+      <OfferPage
+        offer={offer}
+        reviews={reviews}
+        nearbyOffers={nearby}
+        reviewsStatus={reviewsStatus}
+        nearbyStatus={nearbyStatus}
+        onSectionRetry={() => {
+          void revalidator.revalidate();
+        }}
+        isAuthorized={isAuthorized}
+      />
+    </>
   );
 }
 
@@ -313,6 +393,9 @@ function MainRoute() {
   const hasOffers = useAppSelector((state) => selectOffersByCity(state, displayedCityName).length > 0);
   // Выдача отображаемого города: мемоизированный селектор каталога (этап 9).
   const cityOffers = useAppSelector((state) => selectOffersByCity(state, displayedCityName));
+  // Полный каталог для «Recently viewed» (H10): история хранит ID из всех
+  // городов, а не только из текущей выдачи.
+  const allOffers = useAppSelector(selectOffers);
 
   if ((catalogStatus === 'idle' || catalogStatus === 'loading') && !hasOffers) {
     return (
@@ -348,6 +431,7 @@ function MainRoute() {
       selectedCityName={selectedCityName}
       displayedCity={displayedCity}
       offers={cityOffers}
+      allOffers={allOffers}
       restoredPortions={viewEntry.portionsCount}
       restoredScrollY={viewEntry.scrollY}
       // Стабильная функция модуля: снимок представления пишет страница
@@ -405,10 +489,10 @@ function FavoritesRoute() {
 // в момент создания, а не на этапе импорта модуля. Главная передаётся
 // каркасу стабильным элементом (M6): её монтирует и прячет сам каркас,
 // а маршрут `/` в таблице остаётся пустым слотом.
-export function getAppRoutes(): RouteObject[] {
+export function getAppRoutes(store: AppStore = appStore): RouteObject[] {
   return [
     {
-      element: <AppLayout mainSlot={<MainRoute />} />,
+      element: <AppLayout store={store} mainSlot={<MainRoute />} />,
       children: [
         {
           path: '/',
@@ -433,7 +517,14 @@ export function getAppRoutes(): RouteObject[] {
             </PrivateRoute>
           ),
         },
-        {path: '/offer/:id', caseSensitive: true, element: <OfferRoute />},
+        {
+          path: '/offer/:id',
+          caseSensitive: true,
+          loader: createOfferLoader(store),
+          element: <OfferRoute />,
+          HydrateFallback: OfferHydrateFallback,
+          errorElement: <OfferRouteError />,
+        },
         {path: '*', element: <NotFoundPage />},
       ],
     },

@@ -21,6 +21,9 @@ export type SectionLoadStatus = 'idle' | 'loading' | 'success' | 'error';
 
 export interface OfferPageState {
   offerStatus: OfferLoadStatus;
+  // ID предложения, чьи запросы сейчас актуальны (M8): общий срез не должен
+  // принимать ответы прошлого маршрута после reset/нового pending.
+  activeOfferId: string | null;
   offer: Offer | null;
   // Сообщение последнего НЕотменённого сбоя основного запроса - для
   // экрана ошибки с кнопкой «Повторить».
@@ -33,6 +36,7 @@ export interface OfferPageState {
 
 const initialState: OfferPageState = {
   offerStatus: 'idle',
+  activeOfferId: null,
   offer: null,
   offerError: null,
   nearbyStatus: 'idle',
@@ -174,6 +178,7 @@ const offerSlice = createSlice({
     // устаревшие данные не должны показаться ни на миг (H2).
     resetOfferPage(state) {
       state.offerStatus = 'idle';
+      state.activeOfferId = null;
       state.offer = null;
       state.offerError = null;
       state.nearbyStatus = 'idle';
@@ -184,10 +189,15 @@ const offerSlice = createSlice({
   },
   extraReducers: (builder) => {
     builder
-      .addCase(fetchOffer.pending, (state) => {
+      .addCase(fetchOffer.pending, (state, action) => {
+        state.activeOfferId = action.meta.arg.offerId;
         state.offerStatus = 'loading';
       })
       .addCase(fetchOffer.fulfilled, (state, action) => {
+        if (state.activeOfferId !== null && state.activeOfferId !== action.meta.arg.offerId) {
+          return;
+        }
+
         state.offer = action.payload;
         state.offerStatus = 'success';
         state.offerError = null;
@@ -197,15 +207,24 @@ const offerSlice = createSlice({
           return;
         }
 
+        if (state.activeOfferId !== null && state.activeOfferId !== action.meta.arg.offerId) {
+          return;
+        }
+
         const rejection = action.payload;
 
         state.offerStatus = rejection?.kind === 'not-found' ? 'not-found' : 'error';
         state.offerError = rejection?.message ?? null;
       })
-      .addCase(fetchNearbyOffers.pending, (state) => {
+      .addCase(fetchNearbyOffers.pending, (state, action) => {
+        state.activeOfferId = action.meta.arg.offerId;
         state.nearbyStatus = 'loading';
       })
       .addCase(fetchNearbyOffers.fulfilled, (state, action) => {
+        if (state.activeOfferId !== null && state.activeOfferId !== action.meta.arg.offerId) {
+          return;
+        }
+
         state.nearby = action.payload;
         state.nearbyStatus = 'success';
       })
@@ -214,12 +233,21 @@ const offerSlice = createSlice({
           return;
         }
 
+        if (state.activeOfferId !== null && state.activeOfferId !== action.meta.arg.offerId) {
+          return;
+        }
+
         state.nearbyStatus = 'error';
       })
-      .addCase(fetchReviews.pending, (state) => {
+      .addCase(fetchReviews.pending, (state, action) => {
+        state.activeOfferId = action.meta.arg.offerId;
         state.reviewsStatus = 'loading';
       })
       .addCase(fetchReviews.fulfilled, (state, action) => {
+        if (state.activeOfferId !== null && state.activeOfferId !== action.meta.arg.offerId) {
+          return;
+        }
+
         state.reviews = action.payload;
         state.reviewsStatus = 'success';
       })
@@ -228,11 +256,21 @@ const offerSlice = createSlice({
           return;
         }
 
+        if (state.activeOfferId !== null && state.activeOfferId !== action.meta.arg.offerId) {
+          return;
+        }
+
         state.reviewsStatus = 'error';
       })
       // Новый отзыв - сверху списка: сервер отдаёт отзывы новыми первыми,
       // поэтому вставка в голову сохраняет порядок без пересортировки.
+      // Ответ отзыва прошлого предложения после перехода не попадает в
+      // список текущего (M8: общий срез и гонка перехода).
       .addCase(postReview.fulfilled, (state, action) => {
+        if (state.activeOfferId !== null && state.activeOfferId !== action.meta.arg.offerId) {
+          return;
+        }
+
         state.reviews = [action.payload, ...state.reviews];
       })
       // Подтверждённое переключение избранного касается и полного

@@ -559,3 +559,14 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+
+/* Индикатор перехода между предложениями (M8): useNavigation.state */
+.route-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  color: var(--color-muted);
+  font-size: 14px;
+}

@@ -10,6 +10,7 @@ import {useUrlState} from '@/hooks/use-url-state/use-url-state';
 import {useMediaQuery} from '@/hooks/use-media-query/use-media-query';
 import {usePagedList} from '@/hooks/use-paged-list/use-paged-list';
 import {useScrollRestoration} from '@/hooks/use-scroll-restoration/use-scroll-restoration';
+import {useRecentlyViewed} from '@/hooks/use-recently-viewed/use-recently-viewed';
 import {PHONE_ONLY_QUERY} from '@/shared/lib/breakpoints';
 import {OFFERS_PAGE_SIZE, SEARCH_DEBOUNCE_MS} from '@/shared/config/variant';
 import {selectMapPoints, selectVisibleOffers} from '../model/main-selectors';
@@ -82,6 +83,9 @@ interface MainPageProps {
   selectedCityName: string;
   displayedCity: City;
   offers: readonly OfferPreview[];
+  // Полный каталог для «Recently viewed» (H10): история хранит только ID,
+  // а карточки собираются по всем предложениям, а не по выдаче города.
+  allOffers?: readonly OfferPreview[];
   onCityChange: (cityName: string) => void;
   // Восстановление «назад» (H7): порции и прокрутка снимка записи истории.
   restoredPortions?: number;
@@ -91,11 +95,27 @@ interface MainPageProps {
   onMainViewChange?: (details: MainViewDetails) => void;
 }
 
+function RecentViewed({offers}: {offers: readonly OfferPreview[]}) {
+  if (offers.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="recent" aria-labelledby="recent-title">
+      <h2 className="recent__title" id="recent-title">Recently viewed</h2>
+      <div className="recent__list">
+        <OfferCardList offers={offers} />
+      </div>
+    </section>
+  );
+}
+
 export function MainPage({
   cityNames,
   selectedCityName,
   displayedCity,
   offers,
+  allOffers = offers,
   onCityChange,
   restoredPortions,
   restoredScrollY,
@@ -238,6 +258,19 @@ export function MainPage({
 
   const displayedCityName = displayedCity.name;
 
+  // H10: история хранит ID в порядке просмотра (новые сверху); карточки
+  // берутся из полного каталога, неизвестные ID пропускаются.
+  const {recentIds} = useRecentlyViewed();
+  const recentOffers: OfferPreview[] = [];
+
+  for (const id of recentIds) {
+    const offer = allOffers.find((candidate) => candidate.id === id);
+
+    if (offer !== undefined) {
+      recentOffers.push(offer);
+    }
+  }
+
   // Пустой город (этап 8, markup/main-empty.html): «No places to stay
   // available», вместо карты - статичная заглушка.
   if (offers.length === 0) {
@@ -282,6 +315,7 @@ export function MainPage({
                   We could not find any property available at the moment in {displayedCityName}
                 </p>
               </div>
+              <RecentViewed offers={recentOffers} />
             </section>
 
             <div className="places-layout__map" aria-hidden="true">
@@ -436,6 +470,7 @@ export function MainPage({
                   ) : null}
                 </div>
               </ViewTransition>
+              <RecentViewed offers={recentOffers} />
             </section>
           ) : null}
         </div>

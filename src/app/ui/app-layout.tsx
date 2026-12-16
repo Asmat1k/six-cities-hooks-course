@@ -1,4 +1,4 @@
-import {ScrollRestoration, UNSAFE_LocationContext as RouterLocationContext, useLocation, useNavigationType, useOutlet} from 'react-router';
+import {ScrollRestoration, UNSAFE_LocationContext as RouterLocationContext, useLocation, useNavigation, useNavigationType, useOutlet, useRevalidator} from 'react-router';
 import {NavigationType} from 'react-router';
 import type {Location} from 'react-router';
 import {Provider} from 'react-redux';
@@ -22,9 +22,13 @@ import {
   selectAuthInfo,
   selectFavoriteIds,
   selectIsCheckingAuth,
+  selectNearbyStatus,
+  selectOfferStatus,
+  selectReviewsStatus,
   selectVerifiedToken,
 } from '@/app/store';
 import {appStore} from '@/app/store';
+import type {AppStore} from '@/app/store';
 import {useAppDispatch, useAppSelector} from '@/app/store/hooks';
 import {readToken} from '@/shared/api/token';
 import {Icons} from '@/shared/ui/icons/icons';
@@ -176,6 +180,14 @@ function useAnimatedOutlet(): DisplayedRoute {
   // следующего POP. В ветке правок query индекс не нужен вовсе.
   const lastEntryIndexRef = useRef<number | null>(readNavigationIndex());
 
+  // Тот же адрес, но другой outlet: первая загрузка маршрута с loader (M8)
+  // сменила HydrateFallback/errorElement на страницу, не меняя pathname.
+  // Синхронное состояние рендер-фазой, как в MainRoute, без кадра старого
+  // экрана и без setState в эффекте.
+  if (location.pathname === displayed.pathname && displayed.element !== outlet) {
+    setDisplayed({pathname: displayed.pathname, element: outlet});
+  }
+
   useEffect(() => {
     if (location.pathname === displayed.pathname) {
       // Правки query: состояние не меняется, экран тот же; свежие
@@ -301,6 +313,103 @@ function useScrollPositionMemory(displayed: DisplayedRoute, frozenMainContext: M
   }, [displayed, location, navigationType]);
 }
 
+// M8 + H11: повтор упавшего запроса предложения при возврате сети - через
+// useRevalidator().revalidate() вместо retry из useOfferLoader. Компонент
+// живёт в каркасе, выше errorElement дочернего маршрута: он переживает и
+// успешную страницу с ошибкой секции, и errorElement основного запроса.
+// Реагирует только на переход offline -> online (ref предыдущего статуса),
+// только на /offer/* и только когда запрос реально упал; изменение состояния
+// revalidator, повторный online и здоровый маршрут не запускают новый цикл.
+//
+// Если сеть вернулась, пока loader целевого /offer/* ещё ждёт завершения
+// остальных запросов (location ещё старый, например '/'), переход online
+// запоминается до исхода перехода: при ошибке маршрута выполняется один
+// revalidate, при успехе/отмене/уходе на другой маршрут флаг сбрасывается.
+function OfferOnlineRecovery() {
+  const isOnline = useOnlineStatus();
+  const location = useLocation();
+  const navigation = useNavigation();
+  const {revalidate} = useRevalidator();
+  const offerStatus = useAppSelector(selectOfferStatus);
+  const nearbyStatus = useAppSelector(selectNearbyStatus);
+  const reviewsStatus = useAppSelector(selectReviewsStatus);
+
+  const isOfferLocation = location.pathname.startsWith('/offer/');
+  const navigationTargetPath = navigation.state === 'loading' ? navigation.location.pathname : '';
+  const navigationTargetKey = navigation.state === 'loading' ? navigation.location.key : '';
+  const isNavigatingToOffer = navigationTargetPath.startsWith('/offer/');
+  // 404 основного предложения (offerStatus === 'not-found') - не сбой
+  // сети: ошибки nearby/comments того же неизвестного id не должны
+  // запускать восстановление по online. Восстановление нужно только для
+  // сетевого/серверного сбоя основного запроса или упавшей секции
+  // успешно загруженного предложения.
+  const hasOfferError =
+    offerStatus === 'error' ||
+    (offerStatus === 'success' && (nearbyStatus === 'error' || reviewsStatus === 'error'));
+
+  const wasOnlineRef = useRef(isOnline);
+  // Ключ целевой записи, за которой сохранено ожидание восстановления.
+  // Замена цели (A -> B) сбрасывает ожидание A и не повторяет B без
+  // собственного перехода offline -> online.
+  const pendingRecoveryKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const wasOnline = wasOnlineRef.current;
+    wasOnlineRef.current = isOnline;
+
+    if (!wasOnline && isOnline) {
+      if (isNavigatingToOffer) {
+        // Целевой маршрут ещё грузится: решение примем по его исходу.
+        pendingRecoveryKeyRef.current = navigationTargetKey;
+        return;
+      }
+
+      if (isOfferLocation && hasOfferError) {
+        pendingRecoveryKeyRef.current = null;
+        void revalidate();
+      }
+
+      return;
+    }
+
+    const pendingKey = pendingRecoveryKeyRef.current;
+
+    if (pendingKey === null) {
+      return;
+    }
+
+    if (isNavigatingToOffer) {
+      if (navigationTargetKey !== pendingKey) {
+        // Цель перехода заменена (отмена A переходом на B): ожидание A
+        // больше не относится к новому маршруту.
+        pendingRecoveryKeyRef.current = null;
+      }
+
+      return;
+    }
+
+    if (location.key === pendingKey && isOfferLocation && hasOfferError && isOnline) {
+      pendingRecoveryKeyRef.current = null;
+      void revalidate();
+      return;
+    }
+
+    // Переход завершился успехом, отменой или уходом с предложения:
+    // ожидание восстановления больше не нужно.
+    pendingRecoveryKeyRef.current = null;
+  }, [
+    isOnline,
+    isOfferLocation,
+    location.key,
+    isNavigatingToOffer,
+    navigationTargetKey,
+    hasOfferError,
+    revalidate,
+  ]);
+
+  return null;
+}
+
 function AppLayoutContent({mainSlot}: {mainSlot?: ReactNode}) {
   const dispatch = useAppDispatch();
   const authInfo = useAppSelector(selectAuthInfo);
@@ -379,6 +488,7 @@ function AppLayoutContent({mainSlot}: {mainSlot?: ReactNode}) {
 
   return (
     <>
+      <OfferOnlineRecovery />
       <Icons />
       <div className="page">
         {/* H11: доступная плашка статуса сети над шапкой. */}
@@ -436,13 +546,20 @@ function AppLayoutContent({mainSlot}: {mainSlot?: ReactNode}) {
   );
 }
 
-export function AppLayout({mainSlot}: {mainSlot?: ReactNode}) {
+export function AppLayout({
+  mainSlot,
+  store = appStore,
+}: {
+  mainSlot?: ReactNode;
+  store?: AppStore;
+}) {
   // Провайдер здесь же: сам каркас (шапка, счётчик избранного, статусы
   // сеанса) тоже читает Redux, а не только дочерние маршруты. Внутри -
   // общий оптимистичный слой H9: карточки, страница предложения и
-  // счётчик шапки делят одну очередь.
+  // счётчик шапки делят одну очередь. store приходит из getAppRoutes -
+  // тот же экземпляр получают loader маршрута предложения (M8) и тесты.
   return (
-    <Provider store={appStore}>
+    <Provider store={store}>
       <OptimisticFavoritesProvider>
         <AppLayoutContent mainSlot={mainSlot} />
       </OptimisticFavoritesProvider>
