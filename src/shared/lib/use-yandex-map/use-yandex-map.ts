@@ -1,4 +1,4 @@
-import {useEffect, useRef, useState, type RefObject} from 'react';
+import {useEffect, useMemo, useRef, useState, type RefObject} from 'react';
 import type {YMap, YMapMarker} from '@yandex/ymaps3-types';
 import {loadYandexMapsApi, type YandexMapsApi} from './load-yandex-maps';
 
@@ -21,17 +21,33 @@ export interface YandexMapPoint {
 
 export type LngLat = [number, number];
 
-interface MapLocationRequest {
-  center: LngLat;
-  zoom: number;
+type MapLocationRequest = {center: LngLat; zoom: number} | {bounds: [LngLat, LngLat]};
+
+function toLngLat(location: YandexMapLocation): LngLat {
+  return [location.longitude, location.latitude];
+}
+
+function getMapLocation(city: YandexMapCity, points: readonly YandexMapPoint[]): MapLocationRequest {
+  if (points.length > 0) {
+    const latitudes = points.map(({location}) => location.latitude);
+    const longitudes = points.map(({location}) => location.longitude);
+    const west = Math.min(...longitudes);
+    const east = Math.max(...longitudes);
+    const north = Math.max(...latitudes);
+    const south = Math.min(...latitudes);
+
+    if (west !== east || north !== south) {
+      return {bounds: [[west, north], [east, south]]};
+    }
+
+    return {center: [west, north], zoom: points[0].location.zoom};
+  }
+
+  return {center: toLngLat(city.location), zoom: city.location.zoom};
 }
 
 function readYandexMapsApiKeyValue(): string {
   return import.meta.env.VITE_YANDEX_MAPS_KEY ?? '';
-}
-
-function toLngLat(location: YandexMapLocation): LngLat {
-  return [location.longitude, location.latitude];
 }
 
 export function useYandexMap(
@@ -39,6 +55,7 @@ export function useYandexMap(
   city: YandexMapCity,
   offers: readonly YandexMapPoint[],
   activeOfferId: string | null,
+  fitPoints = false,
 ): YandexMapStatus {
   const [status, setStatus] = useState<YandexMapStatus>(() =>
     readYandexMapsApiKeyValue() === '' ? 'no-key' : 'loading',
@@ -46,10 +63,12 @@ export function useYandexMap(
 
   const [mapVersion, setMapVersion] = useState(0);
 
-  const cityRef = useRef(city);
+  const points = fitPoints ? offers : null;
+  const location = useMemo(() => getMapLocation(city, points ?? []), [city, points]);
+  const locationRef = useRef(location);
 
   useEffect(() => {
-    cityRef.current = city;
+    locationRef.current = location;
   });
 
   const mapRef = useRef<YMap | null>(null);
@@ -81,15 +100,32 @@ export function useYandexMap(
           return;
         }
 
-        const initialLocation = cityRef.current.location;
-        const initialRequest: MapLocationRequest = {
-          center: toLngLat(initialLocation),
-          zoom: initialLocation.zoom,
-        };
-        const map = new api.YMap(container, {location: initialRequest});
+        const initialRequest = locationRef.current;
+        const padding = parseFloat(getComputedStyle(container).getPropertyValue('--active-pin-height'));
+        const map = new api.YMap(container, {
+          location: initialRequest,
+          zoomRounding: fitPoints ? 'smooth' : undefined,
+          margin: fitPoints ? [padding, padding, padding, padding] : undefined,
+        });
 
         map.addChild(new api.YMapDefaultSchemeLayer({}));
         map.addChild(new api.YMapDefaultFeaturesLayer({}));
+
+        if (fitPoints) {
+          map.addChild(new api.YMapListener({
+            onResize: () => {
+              const current = locationRef.current;
+
+              if ('bounds' in current) {
+                requestAnimationFrame(() => {
+                  if (mapRef.current === map && locationRef.current === current) {
+                    map.setLocation({bounds: [...current.bounds]});
+                  }
+                });
+              }
+            },
+          }));
+        }
 
         apiRef.current = api;
         mapRef.current = map;
@@ -115,7 +151,7 @@ export function useYandexMap(
       apiRef.current = null;
       appliedLocationRef.current = null;
     };
-  }, [containerRef]);
+  }, [containerRef, fitPoints]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -124,25 +160,11 @@ export function useYandexMap(
       return;
     }
 
-    const applied = appliedLocationRef.current;
-    const nextRequest: MapLocationRequest = {
-      center: toLngLat(city.location),
-      zoom: city.location.zoom,
-    };
-
-    const isSameLocation =
-      applied !== null &&
-      applied.zoom === nextRequest.zoom &&
-      applied.center[0] === nextRequest.center[0] &&
-      applied.center[1] === nextRequest.center[1];
-
-    if (isSameLocation) {
-      return;
+    if (appliedLocationRef.current !== location) {
+      appliedLocationRef.current = location;
+      map.update({location});
     }
-
-    appliedLocationRef.current = nextRequest;
-    map.update({location: nextRequest});
-  }, [city, status, mapVersion]);
+  }, [location, status, mapVersion]);
 
   useEffect(() => {
     const api = apiRef.current;

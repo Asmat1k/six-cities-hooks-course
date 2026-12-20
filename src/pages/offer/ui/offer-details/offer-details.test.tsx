@@ -242,6 +242,7 @@ describe('OfferDetails', () => {
       offer.city,
       [...nearbyOffers, offer].map(({id, location}) => ({id, location})),
       offer.id,
+      false,
     );
 
     for (const nearbyOffer of nearbyOffers) {

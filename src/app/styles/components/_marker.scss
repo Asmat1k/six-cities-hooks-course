@@ -1,3 +1,7 @@
+.map {
+  --active-pin-height: 46px;
+}
+
 .marker {
   color: var(--color-primary);
 }
@@ -19,5 +23,5 @@
 
 .marker--active svg {
   width: 34px;
-  height: 46px;
+  height: var(--active-pin-height);
 }

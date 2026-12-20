@@ -364,6 +364,7 @@ const MAP_STUB_SCRIPT = `
     YMap: FakeMap,
     YMapDefaultSchemeLayer: FakeLayer,
     YMapDefaultFeaturesLayer: FakeLayer,
+    YMapListener: FakeLayer,
     YMapMarker: FakeMarker,
   };
 })();

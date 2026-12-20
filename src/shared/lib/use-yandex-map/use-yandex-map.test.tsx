@@ -85,6 +85,7 @@ vi.mock('./load-yandex-maps', () => ({
       YMap: FakeMap,
       YMapDefaultSchemeLayer: FakeSchemeLayer,
       YMapDefaultFeaturesLayer: FakeFeaturesLayer,
+      YMapListener: FakeLayer,
       YMapMarker: FakeMarker,
     }),
   ),

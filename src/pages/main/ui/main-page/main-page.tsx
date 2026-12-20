@@ -352,6 +352,7 @@ export function MainPage({
               <CityMap
                 city={displayedCity}
                 points={mapPoints}
+                fitPoints
                 activePointId={activeOfferId}
               />
             </section>

@@ -1,10 +1,11 @@
-import type {YMap, YMapDefaultFeaturesLayer, YMapDefaultSchemeLayer, YMapMarker} from '@yandex/ymaps3-types';
+import type {YMap, YMapListener, YMapDefaultFeaturesLayer, YMapDefaultSchemeLayer, YMapMarker} from '@yandex/ymaps3-types';
 
 export interface YandexMapsApi {
   ready: Promise<void>;
   YMap: typeof YMap;
   YMapDefaultSchemeLayer: typeof YMapDefaultSchemeLayer;
   YMapDefaultFeaturesLayer: typeof YMapDefaultFeaturesLayer;
+  YMapListener: typeof YMapListener;
   YMapMarker: typeof YMapMarker;
 }
 

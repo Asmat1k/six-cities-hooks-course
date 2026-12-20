@@ -8,6 +8,7 @@ import {
 interface CityMapProps {
   city: YandexMapCity;
   points: readonly YandexMapPoint[];
+  fitPoints?: boolean;
   activePointId?: string | null;
 }
 
@@ -16,9 +17,9 @@ const NO_KEY_MESSAGE =
 const LOAD_ERROR_MESSAGE =
   'The map failed to load. Check your internet connection and the API key, then reload the page.';
 
-export function CityMap({city, points, activePointId = null}: CityMapProps) {
+export function CityMap({city, points, fitPoints = false, activePointId = null}: CityMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const status = useYandexMap(containerRef, city, points, activePointId);
+  const status = useYandexMap(containerRef, city, points, activePointId, fitPoints);
 
   if (status === 'no-key' || status === 'error') {
     return (

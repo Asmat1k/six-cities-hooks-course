@@ -10,6 +10,7 @@ const FAKE_API = {
   YMap: vi.fn(),
   YMapDefaultSchemeLayer: vi.fn(),
   YMapDefaultFeaturesLayer: vi.fn(),
+  YMapListener: vi.fn(),
   YMapMarker: vi.fn(),
 };
 
