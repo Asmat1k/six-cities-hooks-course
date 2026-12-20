@@ -34,7 +34,9 @@ export function OfferDetails({
   isAuthorized,
 }: OfferDetailsProps) {
   const galleryImages = offer.images.slice(0, GALLERY_MAX_IMAGES);
-  const visibleReviews = reviews.slice(0, REVIEWS_MAX_COUNT);
+  const visibleReviews = [...reviews]
+    .sort((first, second) => Date.parse(second.date) - Date.parse(first.date))
+    .slice(0, REVIEWS_MAX_COUNT);
   const descriptionParagraphs = offer.description.split('\n\n');
   const hostClassName = offer.host.isPro ? 'host host--pro' : 'host';
 
