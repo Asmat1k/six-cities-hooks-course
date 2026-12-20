@@ -11,6 +11,7 @@ import {ReviewForm} from '../review-form/review-form';
 
 const GALLERY_MAX_IMAGES = 6;
 const REVIEWS_MAX_COUNT = 10;
+const NEARBY_OFFERS_MAX_COUNT = 3;
 
 type SectionStatus = 'idle' | 'loading' | 'success' | 'error';
 
@@ -40,8 +41,9 @@ export function OfferDetails({
   const descriptionParagraphs = offer.description.split('\n\n');
   const hostClassName = offer.host.isPro ? 'host host--pro' : 'host';
 
+  const visibleNearbyOffers = nearbyOffers.slice(0, NEARBY_OFFERS_MAX_COUNT);
   const nearbyMapPoints: readonly YandexMapPoint[] = [
-    ...nearbyOffers.map((nearbyOffer) => ({
+    ...visibleNearbyOffers.map((nearbyOffer) => ({
       id: nearbyOffer.id,
       location: nearbyOffer.location,
     })),
@@ -223,7 +225,7 @@ export function OfferDetails({
           Other places in the neighbourhood
         </h2>
         <div className="places-grid near-places__list">
-          <OfferCardList offers={nearbyOffers} />
+          <OfferCardList offers={visibleNearbyOffers} />
         </div>
       </section>
     </main>
