@@ -175,15 +175,17 @@ describe('OfferDetails', () => {
     expect(dates.at(-1)).toHaveTextContent('August 2018');
   });
 
-  it('shows at most 10 reviews while the heading keeps the total count', () => {
-    const manyReviews: Review[] = Array.from({length: 12}, (unused, index) =>
-      makeReview(`r${String(index)}`, `Guest ${String(index)}`, '2020-01-01', 5),
+  it('shows the 10 newest reviews in date order while the heading keeps the total count', () => {
+    const manyReviews: Review[] = [12, 14, 11, 15, 16, 20, 10, 13, 17, 18, 19, 21].map((day) =>
+      makeReview(String(day), `Guest ${String(day)}`, `2020-01-${String(day)}`, 5),
     );
 
     renderOfferDetails({reviews: manyReviews});
 
     expect(screen.getByRole('heading', {name: 'Reviews · 12'})).toBeInTheDocument();
-    expect(screen.getAllByText(/^Review from Guest/)).toHaveLength(10);
+    expect(screen.getAllByText(/^Guest /).map((guest) => guest.textContent)).toEqual(
+      [21, 20, 19, 18, 17, 16, 15, 14, 13, 12].map((day) => `Guest ${String(day)}`),
+    );
   });
 
   it('shows the review form for the authorized user and the invite for the guest', () => {
