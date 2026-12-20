@@ -311,6 +311,7 @@ interface Kt2MapEvent {
   active?: boolean;
   center?: number[];
   zoom?: number;
+  bounds?: number[][];
 }
 
 const MAP_STUB_SCRIPT = `
@@ -344,9 +345,9 @@ const MAP_STUB_SCRIPT = `
     constructor(container, props) {
       this.container = container;
       this.children = [];
-      log.push({type: 'create', center: props.location.center, zoom: props.location.zoom});
+      log.push({type: 'create', ...props.location});
     }
-    update(props) { log.push({type: 'update', center: props.location.center, zoom: props.location.zoom}); }
+    update(props) { log.push({type: 'update', ...props.location}); }
     addChild(child) {
       this.children.push(child);
       if (child && child.element) { this.container.appendChild(child.element); }
@@ -412,8 +413,7 @@ test.describe('KT2 @kt2-map-mock', () => {
 
     const creates = await mapEventsByType(page, 'create');
     expect(creates).toHaveLength(1);
-    expect(creates[0]?.center).toEqual([2.35222, 48.85661]);
-    expect(creates[0]?.zoom).toBe(10);
+    expect(creates[0]?.bounds).toEqual([[2.295, 48.8842], [2.3522, 48.8469]]);
 
     await page.locator('.places-grid .place-card').first().hover();
     await expect(page.locator('.marker--active')).toHaveCount(1);
@@ -454,7 +454,7 @@ test.describe('KT2 @kt2-map-mock', () => {
       .poll(async () => (await mapEventsByType(page, 'update')).length)
       .toBe(1);
     const updates = await mapEventsByType(page, 'update');
-    expect(updates[0]?.center).toEqual([6.959811, 50.938361]);
+    expect(updates[0]?.bounds).toEqual([[6.9432, 50.9413], [6.9603, 50.9335]]);
     expect(await mapEventsByType(page, 'create')).toHaveLength(1);
     expect(await mapEventsByType(page, 'destroy')).toHaveLength(0);
   });
