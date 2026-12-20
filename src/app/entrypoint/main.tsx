@@ -1,8 +1,8 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
-import '@/app/styles/main.css';
-import {App} from '@/app/ui/app';
-import {installViewTransitionStallGuard} from './view-transition-stall-guard';
+import '@/app/styles/main.scss';
+import {App} from '@/app/ui/app/app';
+import {installViewTransitionStallGuard} from './view-transition-stall-guard/view-transition-stall-guard';
 
 installViewTransitionStallGuard();
 

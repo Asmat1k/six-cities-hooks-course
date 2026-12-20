@@ -1,15 +1,8 @@
 import type {Host} from '@/entities/user/@x/offer';
 
-export interface Location {
-  latitude: number;
-  longitude: number;
-  zoom: number;
-}
+import type {City, Location} from '@/shared/config/cities';
 
-export interface City {
-  name: string;
-  location: Location;
-}
+export type {City, Location} from '@/shared/config/cities';
 
 export type OfferType = 'apartment' | 'room' | 'house' | 'hotel';
 

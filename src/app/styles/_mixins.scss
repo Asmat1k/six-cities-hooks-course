@@ -1,0 +1,15 @@
+@mixin centered-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+@mixin stroke-icon($size, $color) {
+  width: $size;
+  height: $size;
+  fill: none;
+  stroke: $color;
+  stroke-width: 2;
+}

@@ -1,0 +1,11 @@
+.review-form__body {
+  display: contents;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.review-form[aria-busy="true"] .field,
+.review-form[aria-busy="true"] .rating-input {
+  opacity: 0.6;
+}

@@ -47,7 +47,7 @@ export default [
   },
 
   {
-    files: ['src/hooks/use-yandex-map/use-yandex-map.ts'],
+    files: ['src/shared/lib/use-yandex-map/use-yandex-map.ts'],
     rules: {
       '@typescript-eslint/no-unsafe-class-instance-assignment': 'off',
     },

@@ -44,6 +44,7 @@
     "eslint-config-htmlacademy": "^11.0.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^31.0.1",
+    "sass": "^1.109.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript7": "npm:typescript@^7.0.2",
     "vite": "^8.3.8",

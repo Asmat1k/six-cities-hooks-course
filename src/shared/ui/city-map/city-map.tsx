@@ -3,7 +3,7 @@ import {
   useYandexMap,
   type YandexMapCity,
   type YandexMapPoint,
-} from '@/hooks/use-yandex-map/use-yandex-map';
+} from '@/shared/lib/use-yandex-map/use-yandex-map';
 
 interface CityMapProps {
   city: YandexMapCity;

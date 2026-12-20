@@ -33,27 +33,28 @@ Node.js 24 (см. `.nvmrc`): `nvm use`.
 ## Структура (Feature-Sliced Design)
 
 Слои по [feature-sliced.design/docs/reference/layers](https://feature-sliced.design/docs/reference/layers):
-`app` -> `pages` -> `entities` -> `shared`. Пустые слои (`features`, `widgets`)
-не заведены. Внешние импорты срезов - только через их публичный API
+`app` -> `pages` -> `widgets` -> `features` -> `entities` -> `shared`. Внешние импорты срезов - только через их публичный API
 (`index.ts`, см. [Public API](https://feature-sliced.design/docs/reference/public-api)),
 внутренние - относительные. Сущность `offer` берёт тип `Host` у сущности
 `user` через cross-import API `@x` (узкий публичный API для соседнего среза).
 
 ```
 src/
-  app/                     слой приложения: композиция и подключение моков
+  app/                     слой приложения: композиция и подключение Redux
     entrypoint/main.tsx    монтирование App в #root (createRoot)
     routes/routes.tsx     таблица маршрутов + guard-ы: /, /login, /favorites, /offer/:id, *
     routes/offer-loader.ts loader /offer/:id (M8): thunk-и Redux и отмена по request.signal
-    store/                 Redux Toolkit: slices по предметным областям
-    styles/main.css        общие стили вёрстки
+    store/                 сборка Redux-стора и типизированные хуки
+    styles/main.scss        общие стили вёрстки
     ui/                    App (RouterProvider), каркас страницы, шапка, подвал
+  widgets/offer-list/      карточка предложения и список карточек
+  features/toggle-favorite/ оптимистичное изменение избранного
   entities/
-    offer/                 типы предложения/города/отзыва + карточка и общий список карточек
-    user/                 типы Host/AuthInfo; @x/offer.ts - Host для сущности offer
+    city/                  выбор города
+    offer/                 модели каталога, избранного и предложения
+    user/                 авторизация, типы Host/AuthInfo; @x/offer.ts - Host для сущности offer
   pages/
     main/ login/ favorites/ offer/ not-found/   страницы, каждая - срез FSD со своим index.ts
-  hooks/                   хуки курса и их тесты
   shared/                  UI-кит, карта, брейкпоинты и параметры варианта
   mocks/                   фикстуры юнит- и браузерных тестов (сервер подменяется)
   test/setup.ts            очистка DOM для Vitest
@@ -187,4 +188,4 @@ npm run test:e2e -- --grep @kt4
 бонус N1 (страница предложения на Next.js 16) не входят в эту контрольную
 точку.
 
-Сигнатуры хуков и обработанные граничные случаи — в [каталоге хуков](src/hooks/README.md).
+Сигнатуры хуков и обработанные граничные случаи — в [каталоге хуков](docs/HOOKS.md).

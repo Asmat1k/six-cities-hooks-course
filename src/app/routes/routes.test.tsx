@@ -5,25 +5,23 @@ import userEvent from '@testing-library/user-event';
 import MockAdapter from 'axios-mock-adapter';
 import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from 'vitest';
 import {getAppRoutes} from './routes';
-import {resetMainHistory} from '@/app/ui/main-history';
+import {resetMainHistory} from '@/app/routes/main-history';
 import type {Offer, OfferPreview} from '@/entities/offer';
+import {appStore, configureAppStore} from '@/app/store';
+import {changeCity, DEFAULT_CITY_NAME} from '@/entities/city';
 import {
-  appStore,
-  changeCity,
-  configureAppStore,
-  DEFAULT_CITY_NAME,
   fetchFavorites,
   fetchOffer,
   fetchOffers,
-  logout,
   postReview,
   resetOfferPage,
   selectCurrentOffer,
   selectReviews,
-} from '@/app/store';
+} from '@/entities/offer';
+import {logout} from '@/entities/user';
 import {api} from '@/shared/api/api';
 import {MOCK_AUTH_INFO} from '@/mocks/auth';
-import {getFavoriteOffers, getNearbyOffers, getOfferById, getOffers} from '@/mocks/offers';
+import {getFavoriteOffers, getNearbyOffers, getOfferById, getOffers} from '@/mocks/offers/offers';
 import {getReviewsByOfferId} from '@/mocks/reviews';
 import {saveToken, TOKEN_STORAGE_KEY} from '@/shared/api/token';
 

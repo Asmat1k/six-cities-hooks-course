@@ -176,7 +176,7 @@ headless-среде это замена значкам «Memo ✨» из DevTool
   (28), `usePagedList` (22), `OfferCardList`, `OfferCard`, `CityMap`,
   `SortMenu`, `useScrollRestoration`, `useOnlineStatus`.
 - **1 функция пропущена с причиной**: `OptimisticFavoritesProvider`,
-  `src/hooks/use-optimistic-favorite/use-optimistic-favorite.tsx:139-317` -
+  `src/features/toggle-favorite/model/use-optimistic-favorite/use-optimistic-favorite.tsx:139-317` -
   «(BuildHIR::lowerStatement) Handle TryStatement without a catch clause»,
   конструкция `try { ... } finally { ... }` цикла обработки очереди
   намерений (строки 195-241). Компилятор пока не умеет понижать `try` без

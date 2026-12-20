@@ -1,11 +1,9 @@
 import {configureStore} from '@reduxjs/toolkit';
 import type {AxiosInstance} from 'axios';
 import {api as defaultApi} from '@/shared/api/api';
-import {authReducer} from './auth-slice';
-import {catalogReducer} from './catalog-slice';
-import {cityReducer} from './city-slice';
-import {favoritesReducer} from './favorites-slice';
-import {offerPageReducer} from './offer-slice';
+import {authReducer} from '@/entities/user';
+import {catalogReducer, favoritesReducer, offerPageReducer} from '@/entities/offer';
+import {cityReducer} from '@/entities/city';
 
 export interface ConfigureAppStoreOptions {
   api?: AxiosInstance;
@@ -31,3 +29,4 @@ export function configureAppStore(options: ConfigureAppStoreOptions = {}) {
 
 export type AppStore = ReturnType<typeof configureAppStore>;
 export type AppDispatch = AppStore['dispatch'];
+export type AppStoreState = ReturnType<AppStore['getState']>;

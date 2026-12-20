@@ -45,6 +45,13 @@ export default defineConfig({
     babel({presets: [reactCompilerPreset()]}),
     cssBreakpointTokens(),
   ],
+  css: {
+    preprocessorOptions: {
+      scss: {
+        additionalData: `$tablet-min-width: ${String(TABLET_MIN_WIDTH)}px; $phone-max-width: ${String(PHONE_MAX_WIDTH)}px;\n`,
+      },
+    },
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

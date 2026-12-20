@@ -1,0 +1,13 @@
+@use '../mixins';
+
+.loader {
+  @include mixins.centered-stack;
+  min-height: 200px;
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.loader__text {
+  color: var(--color-muted);
+  font-weight: 600;
+}

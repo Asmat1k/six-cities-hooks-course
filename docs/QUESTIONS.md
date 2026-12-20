@@ -168,7 +168,7 @@ function Counter() {
 
 б) `useLayoutEffect`. Прокрутку применяет `window.scrollTo`, и если вызвать его в `useEffect`, браузер успеет ПОКАЗАТЬ кадр списка с нулевой прокруткой, а потом дёрнуть окно - видимый «прыжок». В `useLayoutEffect` позиция ставится до первой краски: пользователь видит список сразу на нужном месте. Важная деталь реализации H7 (`useScrollRestoration`): позиция применяется не при монтировании, а когда `isContentReady` - восстановленные порции уже отрисованы; иначе у КОРОТКОЙ страницы браузер обрезал бы позицию до подгрузки порций, и место оказалось бы другим.
 
-**Проверка:** `src/hooks/use-scroll-restoration/use-scroll-restoration.ts` - позиция применяется в `useLayoutEffect` с флагом готовности; тесты «waits for the content to be ready before applying the position», «applies immediately on mount when the content is ready» и «applies the position exactly once». Возврат «назад» с восстановлением прокрутки проверен тестом маршрутов (routes.test.tsx, Back с теми же порциями и scrollY) и e2e-сценарием @kt3.
+**Проверка:** `src/shared/lib/use-scroll-restoration/use-scroll-restoration.ts` - позиция применяется в `useLayoutEffect` с флагом готовности; тесты «waits for the content to be ready before applying the position», «applies immediately on mount when the content is ready» и «applies the position exactly once». Возврат «назад» с восстановлением прокрутки проверен тестом маршрутов (routes.test.tsx, Back с теми же порциями и scrollY) и e2e-сценарием @kt3.
 
 ---
 
@@ -269,7 +269,7 @@ const status = useSyncExternalStore(subscribe, getSnapshot);
 
 Исправление - возвращать из снапшота СТАБИЛЬНУЮ ссылку до реального изменения стора: примитив (как в моём `useOnlineStatus` - `getOnlineStatusSnapshot` возвращает `navigator.onLine`, boolean, сравнение по значению) либо объект, который пересоздаётся только при реальном изменении источника. Правило: сколько бы раз React ни вызвал `getSnapshot` между событиями, ответ должен быть равен сам себе (Object.is).
 
-**Проверка:** `src/hooks/use-online-status/use-online-status.ts` возвращает примитив; тесты хука («returns navigator.onLine on the first render without a flash», «does not resubscribe on rerender») гоняют серию ререндеров без цикла. Обратный случай не дублировал: симптом и так документирован реактом, а ловить бесконечный цикл тестом - проверка самого React, не проекта.
+**Проверка:** `src/shared/lib/use-online-status/use-online-status.ts` возвращает примитив; тесты хука («returns navigator.onLine on the first render without a flash», «does not resubscribe on rerender») гоняют серию ререндеров без цикла. Обратный случай не дублировал: симптом и так документирован реактом, а ловить бесконечный цикл тестом - проверка самого React, не проекта.
 
 ---
 

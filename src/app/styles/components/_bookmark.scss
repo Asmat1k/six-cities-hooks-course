@@ -1,0 +1,32 @@
+.bookmark {
+  display: inline-grid;
+  place-items: center;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-muted);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 15%);
+}
+
+.bookmark svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+.bookmark:hover {
+  color: var(--color-primary);
+}
+
+.bookmark--active {
+  color: var(--color-primary);
+}
+
+.bookmark--active svg {
+  fill: currentColor;
+}

@@ -1,0 +1,24 @@
+.rating {
+  position: relative;
+  display: inline-block;
+  width: 90px;
+  height: 16px;
+  background: url("/img/stars-empty.svg") 0 0 / 90px 16px no-repeat;
+}
+
+.rating__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--rating, 0%);
+  background: url("/img/stars-full.svg") 0 0 / 90px 16px no-repeat;
+}
+
+.rating--large {
+  width: 135px;
+  height: 24px;
+  background-size: 135px 24px;
+}
+
+.rating--large .rating__fill {
+  background-size: 135px 24px;
+}
