@@ -1034,12 +1034,16 @@ describe('routes: KT-4 M8 loader, cancellation and revalidation', () => {
     expect(appStore.getState().offer.offer).toBeNull();
   });
 
-  it('network failure shows RequestError; Try again reruns the loader exactly once', async () => {
+  it.each(['network', '503'])('%s failure shows RequestError; Try again reruns the loader exactly once', async (failure) => {
     const offers = makeCityOffers('Paris', 1, 'rv');
     const full = makeFullOffer(offers[0]);
 
     mock.onGet('/offers').reply(200, offers);
-    mock.onGet('/offers/rv1').networkError();
+    if (failure === '503') {
+      mock.onGet('/offers/rv1').reply(503);
+    } else {
+      mock.onGet('/offers/rv1').networkError();
+    }
     mock.onGet('/offers/rv1/nearby').networkError();
     mock.onGet('/comments/rv1').networkError();
 
