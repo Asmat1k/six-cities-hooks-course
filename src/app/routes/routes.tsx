@@ -20,20 +20,15 @@ import {MainPage, parseSortValue} from '@/pages/main';
 import {NotFoundPage} from '@/pages/not-found';
 import {OfferPage} from '@/pages/offer';
 import type {OfferPreview} from '@/entities/offer';
-import {AppLayout} from '@/app/ui/app-layout';
-import {readMainSnapshot, saveMainViewDetails, type MainHistorySnapshot} from '@/app/ui/main-history';
+import {AppLayout} from '@/app/ui/app-layout/app-layout';
+import {readMainSnapshot, saveMainViewDetails, type MainHistorySnapshot} from '@/app/routes/main-history';
 import {createOfferLoader, type OfferLoaderData} from './offer-loader';
-import {useRecentlyViewed} from '@/hooks/use-recently-viewed/use-recently-viewed';
-import {selectOffersByCity} from '@/app/store/catalog-selectors';
-import {PageLoader, RequestError} from '@/shared/ui/page-states/page-states';
 import {
-  appStore,
-  changeCity,
+  useRecentlyViewed,
+  selectOffersByCity,
   fetchFavorites,
   fetchOffers,
-  selectAuthInfo,
   selectCatalogStatus,
-  selectCityName,
   selectCurrentOffer,
   selectFavoriteIds,
   selectFavoritesList,
@@ -43,7 +38,11 @@ import {
   selectOffers,
   selectReviews,
   selectReviewsStatus,
-} from '@/app/store';
+} from '@/entities/offer';
+import {PageLoader, RequestError} from '@/shared/ui/page-states/page-states';
+import {appStore} from '@/app/store';
+import {changeCity, selectCityName} from '@/entities/city';
+import {selectAuthInfo} from '@/entities/user';
 import type {AppStore} from '@/app/store';
 import {useAppDispatch, useAppSelector, useAppStore} from '@/app/store/hooks';
 import {CITIES, CITY_NAMES, DEFAULT_CITY_NAME} from '@/shared/config/cities';

@@ -1,5 +1,5 @@
 import {useDispatch, useSelector, useStore} from 'react-redux';
-import type {AppDispatch, AppStore, AppStoreState} from './app-slice-types';
+import type {AppDispatch, AppStore, AppStoreState} from './store';
 
 export const useAppStore = useStore.withTypes<AppStore>();
 export const useAppDispatch = useDispatch.withTypes<AppDispatch>();

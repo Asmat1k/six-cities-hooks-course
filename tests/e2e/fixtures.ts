@@ -6,7 +6,7 @@ import {
   getNearbyOffers,
   getOfferById,
   getOffers,
-} from '../../src/mocks/offers';
+} from '../../src/mocks/offers/offers';
 import {getReviewsByOfferId} from '../../src/mocks/reviews';
 import {MOCK_AUTH_INFO} from '../../src/mocks/auth';
 

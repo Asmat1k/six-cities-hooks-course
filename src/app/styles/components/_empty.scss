@@ -1,0 +1,22 @@
+@use '../mixins';
+
+.empty {
+  @include mixins.centered-stack;
+  padding: 48px 16px;
+  text-align: center;
+}
+
+.empty__image {
+  width: 160px;
+  height: 160px;
+}
+
+.empty__title {
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.empty__text {
+  max-width: 420px;
+  color: var(--color-muted);
+}

@@ -8,6 +8,7 @@ dist
 
 # Tests
 test-results/
+coverage/
 .playwright-artifacts/
 .playwright-artifacts-сhannels/
 .playwright-browsers/

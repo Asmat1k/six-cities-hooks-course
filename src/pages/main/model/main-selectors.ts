@@ -1,7 +1,7 @@
 import {createSelector} from '@reduxjs/toolkit';
 import type {OfferPreview} from '@/entities/offer';
-import type {SortValue} from './sort-offers';
-import {sortOffers} from './sort-offers';
+import type {SortValue} from './sort-offers/sort-offers';
+import {sortOffers} from './sort-offers/sort-offers';
 
 function filterByTitle(offers: readonly OfferPreview[], query: string): OfferPreview[] {
   if (query === '') {

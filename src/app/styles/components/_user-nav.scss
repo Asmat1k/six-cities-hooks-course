@@ -1,0 +1,67 @@
+@use '../breakpoints';
+
+.user-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.user-nav__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--tap);
+  padding: 0 12px;
+  border-radius: var(--radius-s);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.user-nav__link:hover {
+  background: var(--color-bg);
+}
+
+.user-nav__avatar {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.user-nav__email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 220px;
+}
+
+.user-nav__count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: var(--color-primary);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.user-nav__link--signout {
+  color: var(--color-muted);
+}
+
+@media (max-width: breakpoints.$phone) {
+  .user-nav__email,
+  .user-nav__label {
+    display: none;
+  }
+
+  .user-nav__link {
+    padding: 0 8px;
+  }
+}

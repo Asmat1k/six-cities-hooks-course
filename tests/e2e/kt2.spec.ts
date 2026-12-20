@@ -311,6 +311,7 @@ interface Kt2MapEvent {
   active?: boolean;
   center?: number[];
   zoom?: number;
+  bounds?: number[][];
 }
 
 const MAP_STUB_SCRIPT = `
@@ -327,7 +328,10 @@ const MAP_STUB_SCRIPT = `
   class FakeMarker {
     constructor(props, element) {
       this.props = props;
-      this.element = element;
+      // Yandex positions the pin inside a zero-width coordinate anchor.
+      this.element = document.createElement('div');
+      this.element.style.width = '0';
+      this.element.appendChild(element);
       log.push({
         type: 'marker',
         offerId: element ? element.getAttribute('data-offer-id') : null,
@@ -341,9 +345,9 @@ const MAP_STUB_SCRIPT = `
     constructor(container, props) {
       this.container = container;
       this.children = [];
-      log.push({type: 'create', center: props.location.center, zoom: props.location.zoom});
+      log.push({type: 'create', ...props.location});
     }
-    update(props) { log.push({type: 'update', center: props.location.center, zoom: props.location.zoom}); }
+    update(props) { log.push({type: 'update', ...props.location}); }
     addChild(child) {
       this.children.push(child);
       if (child && child.element) { this.container.appendChild(child.element); }
@@ -360,6 +364,7 @@ const MAP_STUB_SCRIPT = `
     YMap: FakeMap,
     YMapDefaultSchemeLayer: FakeLayer,
     YMapDefaultFeaturesLayer: FakeLayer,
+    YMapListener: FakeLayer,
     YMapMarker: FakeMarker,
   };
 })();
@@ -405,13 +410,15 @@ test.describe('KT2 @kt2-map-mock', () => {
     await expect(page.locator('.places-layout__map .map')).toBeVisible();
     await expect(page.locator('.places-layout__map .marker')).toHaveCount(4);
 
+    await expect(page.locator('.places-layout__map .marker svg').first()).toHaveCSS('width', '28px');
+
     const creates = await mapEventsByType(page, 'create');
     expect(creates).toHaveLength(1);
-    expect(creates[0]?.center).toEqual([2.35222, 48.85661]);
-    expect(creates[0]?.zoom).toBe(10);
+    expect(creates[0]?.bounds).toEqual([[2.295, 48.8842], [2.3522, 48.8469]]);
 
     await page.locator('.places-grid .place-card').first().hover();
     await expect(page.locator('.marker--active')).toHaveCount(1);
+    await expect(page.locator('.marker--active svg')).toHaveCSS('width', '34px');
     await expect(page.locator('.marker--active')).toHaveAttribute('data-offer-id', 'p1');
     expect(await mapEventsByType(page, 'update')).toHaveLength(0);
     expect(await mapEventsByType(page, 'create')).toHaveLength(1);
@@ -448,7 +455,7 @@ test.describe('KT2 @kt2-map-mock', () => {
       .poll(async () => (await mapEventsByType(page, 'update')).length)
       .toBe(1);
     const updates = await mapEventsByType(page, 'update');
-    expect(updates[0]?.center).toEqual([6.959811, 50.938361]);
+    expect(updates[0]?.bounds).toEqual([[6.9432, 50.9413], [6.9603, 50.9335]]);
     expect(await mapEventsByType(page, 'create')).toHaveLength(1);
     expect(await mapEventsByType(page, 'destroy')).toHaveLength(0);
   });

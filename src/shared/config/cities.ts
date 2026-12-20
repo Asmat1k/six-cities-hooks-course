@@ -1,4 +1,13 @@
-import type {City} from '@/entities/offer';
+export interface Location {
+  latitude: number;
+  longitude: number;
+  zoom: number;
+}
+
+export interface City {
+  name: string;
+  location: Location;
+}
 
 function makeCity(name: string, latitude: number, longitude: number): City {
   return {

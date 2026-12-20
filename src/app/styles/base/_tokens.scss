@@ -1,0 +1,38 @@
+@use '../breakpoints';
+
+:root {
+  --color-bg: #f6f4f1;
+  --color-surface: #ffffff;
+  --color-text: #1f2328;
+  --color-muted: #6a6f76;
+  --color-line: #e3dfd9;
+  --color-primary: #2f6fd6;
+  --color-primary-dark: #2257ad;
+  --color-accent: #ff8a3d;
+  --color-premium: #1f2328;
+  --color-star: #ffb400;
+  --color-star-empty: #d9d4cc;
+  --color-error: #d64545;
+  --color-map-land: #e9efe4;
+  --color-map-water: #cfe0ef;
+  --color-map-road: #ffffff;
+
+  --radius-s: 8px;
+  --radius-m: 12px;
+  --radius-l: 20px;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 16px rgb(0 0 0 / 6%);
+  --shadow-pop: 0 8px 32px rgb(0 0 0 / 14%);
+
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --container: 1280px;
+  --gutter: 16px;
+  --header-height: 64px;
+  --tap: 44px;
+}
+
+@media (min-width: breakpoints.$tablet) {
+  :root {
+    --gutter: 24px;
+    --header-height: 72px;
+  }
+}

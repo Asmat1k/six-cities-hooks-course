@@ -1,6 +1,6 @@
 import type {LoaderFunctionArgs} from 'react-router';
-import type {Offer, OfferPreview, Review} from '@/entities/offer';
-import type {AppStore, OfferRejection, SectionLoadStatus} from '@/app/store';
+import type {Offer, OfferPreview, Review, OfferRejection, SectionLoadStatus} from '@/entities/offer';
+import type {AppStore} from '@/app/store';
 import {
   fetchNearbyOffers,
   fetchOffer,
@@ -11,8 +11,8 @@ import {
   selectNearbyStatus,
   selectReviews,
   selectReviewsStatus,
-} from '@/app/store';
-import {API_SERVER_UNAVAILABLE_MESSAGE} from '@/shared/api/api-errors';
+} from '@/entities/offer';
+import {API_SERVER_UNAVAILABLE_MESSAGE} from '@/shared/api/api-errors/api-errors';
 
 class RouteResponseError extends Error {
   readonly status: number;

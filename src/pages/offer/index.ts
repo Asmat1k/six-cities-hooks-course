@@ -1,1 +1,1 @@
-export {OfferPage} from './ui/offer-page';
+export {OfferPage} from './ui/offer-page/offer-page';
