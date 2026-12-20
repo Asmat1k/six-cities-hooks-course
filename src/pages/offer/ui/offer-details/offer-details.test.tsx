@@ -2,10 +2,13 @@ import type {ReactElement, ReactNode} from 'react';
 import {MemoryRouter} from 'react-router';
 import {Provider} from 'react-redux';
 import {render, screen, within} from '@testing-library/react';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {OfferDetails} from './offer-details';
 import type {Offer, OfferPreview, Review} from '@/entities/offer';
+import {useYandexMap} from '@/shared/lib/use-yandex-map/use-yandex-map';
 import {createTestStore} from '@/test/create-test-store';
+
+vi.mock('@/shared/lib/use-yandex-map/use-yandex-map', () => ({useYandexMap: vi.fn()}));
 
 function makeOffer(overrides: Partial<Offer> = {}): Offer {
   return {
@@ -226,8 +229,20 @@ describe('OfferDetails', () => {
     expect(screen.queryByText('to leave a review')).not.toBeInTheDocument();
   });
 
-  it('renders three nearby offers with their card links', () => {
-    renderOfferDetails();
+  it('shows only the first three neighbors on cards and the map', () => {
+    const extraOffers = Array.from({length: 16}, (unused, index) =>
+      makePreview(String(index + 5), `Extra offer ${String(index)}`),
+    );
+
+    renderOfferDetails({nearbyOffers: [...nearbyOffers, ...extraOffers]});
+
+    expect(screen.queryAllByRole('link', {name: /^Extra offer/})).toHaveLength(0);
+    expect(useYandexMap).toHaveBeenLastCalledWith(
+      expect.anything(),
+      offer.city,
+      [...nearbyOffers, offer].map(({id, location}) => ({id, location})),
+      offer.id,
+    );
 
     for (const nearbyOffer of nearbyOffers) {
       expect(screen.getByRole('link', {name: nearbyOffer.title})).toHaveAttribute(
