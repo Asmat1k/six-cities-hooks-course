@@ -1,0 +1,25 @@
+node_modules
+build
+dist
+.cache
+
+# TypeScript
+*.tsbuildinfo
+
+# Tests
+test-results/
+coverage/
+.playwright-artifacts/
+.playwright-artifacts-сhannels/
+.playwright-browsers/
+playwright-report/
+.pw-xb.tmp.config.ts
+
+# Local caches
+.npm-cache/
+
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+.agents/teams

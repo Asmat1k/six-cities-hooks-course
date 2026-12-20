@@ -1,0 +1,17 @@
+.map {
+  position: relative;
+  min-height: 320px;
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--color-map-land);
+}
+
+.map__fallback {
+  display: grid;
+  place-items: center;
+  min-height: 200px;
+  margin: 0;
+  padding: 16px 20px;
+  color: var(--color-muted);
+  text-align: center;
+}

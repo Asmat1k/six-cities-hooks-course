@@ -1,0 +1,38 @@
+import {createSelector} from '@reduxjs/toolkit';
+import type {OfferPreview} from '@/entities/offer';
+
+export const selectVisibleFavoriteOffers = createSelector(
+  [
+    (offers: readonly OfferPreview[]) => offers,
+    (_offers: readonly OfferPreview[], favoriteIds: readonly string[]) => favoriteIds,
+  ],
+  (offers, favoriteIds) => {
+    const confirmed = new Set(favoriteIds);
+
+    return offers.filter((offer) => confirmed.has(offer.id));
+  },
+);
+
+export interface FavoriteCityGroup {
+  city: string;
+  offers: OfferPreview[];
+}
+
+export const selectFavoriteCityGroups = createSelector(
+  [(offers: readonly OfferPreview[]) => offers],
+  (offers) => {
+    const groups: FavoriteCityGroup[] = [];
+
+    for (const offer of offers) {
+      const existingGroup = groups.find((group) => group.city === offer.city.name);
+
+      if (existingGroup !== undefined) {
+        existingGroup.offers.push(offer);
+      } else {
+        groups.push({city: offer.city.name, offers: [offer]});
+      }
+    }
+
+    return groups;
+  },
+);

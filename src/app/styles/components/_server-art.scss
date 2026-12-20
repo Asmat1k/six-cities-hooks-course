@@ -1,0 +1,29 @@
+.server-art__bg {
+  fill: var(--color-line);
+}
+
+.server-art__unit {
+  fill: var(--color-surface);
+}
+
+.server-art__led {
+  fill: var(--color-muted);
+}
+
+.server-art__led--error {
+  fill: var(--color-error);
+}
+
+.server-art__slot {
+  fill: none;
+  stroke: var(--color-line);
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+
+.server-art__cross {
+  fill: none;
+  stroke: var(--color-error);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
