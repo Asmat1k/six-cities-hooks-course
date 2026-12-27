@@ -44,6 +44,8 @@ Node.js 24 (см. `.nvmrc`): `nvm use`.
 
 ## Структура (Feature-Sliced Design)
 
+**Небольшое отклонение от ТЗ, архитектура - FSD**
+
 Слои по [feature-sliced.design/docs/reference/layers](https://feature-sliced.design/docs/reference/layers):
 `app` -> `pages` -> `widgets` -> `features` -> `entities` -> `shared`. Внешние импорты срезов - только через их публичный API
 (`index.ts`, см. [Public API](https://feature-sliced.design/docs/reference/public-api)),
